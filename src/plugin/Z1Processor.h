@@ -79,6 +79,11 @@ public:
     /// Clears the memory and reloads the factory data from an ALL DATA SysEx file
     /// (runs in the background; `done` is called on the message thread).
     void factoryReset (const juce::File& syx, std::function<void (juce::String error)> done);
+    /// True while a factory reset (manual or automatic) is running.
+    bool isLoadingFactoryData() const noexcept { return loadingFactoryData_.load(); }
+    /// Factory data file for the automatic first load: M1preld.syx (any case) at the root of
+    /// the support folder (Zazart/Z1, next to the settings), not in the ROM folder.
+    static juce::File findFactoryData();
 
 private:
     struct Command
@@ -88,6 +93,13 @@ private:
     };
 
     void loadRoms();
+    /// Starts the automatic factory load when the memory is blank and M1preld.syx is found.
+    void loadFactoryDataIfBlank();
+    /// All zero, or every program and combination still at "Init Prog" / "Init Combi".
+    static bool isBlankMemory (const std::vector<std::uint8_t>& ram);
+    /// Runs the factory reset procedure on a private machine, then installs its RAM.
+    /// `automatic`: skipped if a saved state was restored in the meantime.
+    void startFactoryReset (std::vector<std::uint8_t> sysex, bool automatic, std::function<void (juce::String)> done);
     void createMachine (const std::vector<std::uint8_t>* ram);
     void push (const Command& c);
     void applyCommands();
@@ -142,6 +154,9 @@ private:
     std::uint8_t midiOutRunning_ = 0;
 
     juce::ThreadPool pool_ { 1 };
+    std::atomic<bool> loadingFactoryData_ { false };
+    std::atomic<bool> stateRestored_ { false };     // a memory with real data was restored
+    std::vector<std::uint8_t> pendingRam_;          // memory restored before any firmware was loaded
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Z1Processor)
 };
