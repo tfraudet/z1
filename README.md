@@ -34,11 +34,19 @@ Z=build/tools/z1-cli/z1-cli
 $Z info    --roms roms/korgm1
 $Z dump    --roms roms/korgm1 /tmp/fw.bin                    # raw interleaved 128 KiB image
 $Z disasm  --roms roms/korgm1 E000:0000 40                   # linear disassembly
-$Z boot    --roms roms/korgm1 --clocks 80000000              # run 10 s, report I/O usage
-$Z boot    --roms roms/korgm1 --trace-io 0800-0804 --syx doc/M1_Preload/M1preld.syx@40000000
+$Z run     --roms roms/korgm1 --seconds 4 --lcd              # boot and print the LCD
+$Z run     --roms roms/korgm1 --press global@3 --press page+@3.5 --lcd-changes
+$Z factory-reset --roms roms/korgm1 M1preld.syx --ram-out factory.bin   # load the factory data
+$Z run     --roms roms/korgm1 --ram-in factory.bin --note 60:100@3 --lcd
+$Z boot    --roms roms/korgm1 --clocks 80000000              # run 10 s instrumented, report I/O usage
+$Z boot    --roms roms/korgm1 --trace-io 0800-0804 --note 60@3 --seconds 3.5
 $Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing with symbols
 $Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
 ```
+
+Panel switch names for `--press`: `int card combi edit-combi prog edit-prog seq global up down a`…`h page- page+ 0`…`9 bank-hold compare rec start-stop`. Times are in seconds since power-on; the firmware ignores the panel during its first 2 seconds.
+
+In the plugin, **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
 
 `analyze` and `xref` read symbols from `doc/re/symbols.txt` when present (`--symbols FILE` to override).
 

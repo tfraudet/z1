@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 //
-// Instrumented machine used for reverse engineering: V50 + RAM/ROM/card with the
-// memory map known so far, a logging I/O space, execution coverage and a shadow
-// call stack. Not used by the plugin (see src/machine for the real machine).
+// Instrumented wrapper around machine::M1Machine for reverse engineering:
+// execution coverage, I/O statistics, live traces with a shadow call stack,
+// and a schedule of user actions (switches, keys, MIDI) at given clocks.
 #pragma once
 
-#include "cpu/V50.h"
+#include "cpu/V30Disasm.h"
+#include "machine/M1Machine.h"
 #include "rom/RomSet.h"
 
 #include <cstdint>
@@ -27,18 +28,22 @@ struct Range
 /// Parses "0A00", "0A00-0A0E", "C4EE" (hexadecimal).
 bool parseRange (const std::string& s, Range& r);
 
-class TraceMachine final : public cpu::Bus
+class TraceMachine final : private machine::Probe
 {
 public:
     explicit TraceMachine (const FirmwareImage& fw);
 
     // --- configuration ---
-    std::uint8_t openBus = 0x00;                         ///< value read from unknown ports
-    std::map<std::uint16_t, std::uint8_t> ioReadValues;  ///< fixed values for given ports
-    std::vector<Range> traceIo, traceMem;                ///< ranges logged live
+    std::vector<Range> traceIo, traceMem;      ///< ranges logged live
+    bool instrument = true;                    ///< coverage + call stack (slower)
 
-    /// Queues MIDI bytes on the serial input at the given CPU clock.
+    using Action = std::function<void (machine::M1Machine&)>;
+    void schedule (std::uint64_t atClock, Action action);
     void scheduleMidi (std::uint64_t atClock, std::vector<std::uint8_t> bytes);
+
+    /// Called after each slice (at most every `sliceClocks`) when set.
+    std::function<void (TraceMachine&)> onSlice;
+    std::uint64_t sliceClocks = 8000;
 
     void run (std::uint64_t clocks);
 
@@ -52,30 +57,27 @@ public:
     std::map<std::uint32_t, std::uint64_t> unmappedReads, unmappedWrites;
     std::vector<std::uint8_t> midiOut;
 
-    cpu::V50& v50() noexcept { return v50_; }
-    const std::vector<std::uint8_t>& ram() const noexcept { return ram_; }
-    std::uint64_t clock() const noexcept { return clock_; }
+    machine::M1Machine& machine() noexcept { return m_; }
+    cpu::V50& v50() noexcept { return m_.v50(); }
+    const std::vector<std::uint8_t>& ram() const noexcept { return m_.ram(); }
+    std::uint64_t clock() const noexcept { return m_.clock(); }
     std::uint32_t pc() const noexcept { return pc_; }
     std::string callStack() const;
 
-    // cpu::Bus
-    std::uint8_t memRead8 (std::uint32_t a) override;
-    void memWrite8 (std::uint32_t a, std::uint8_t v) override;
-    std::uint8_t ioRead8 (std::uint16_t p) override;
-    void ioWrite8 (std::uint16_t p, std::uint8_t v) override;
-
 private:
+    void ioAccess (std::uint16_t port, std::uint8_t value, bool write) override;
+    void memAccess (std::uint32_t address, std::uint8_t value, bool write) override;
     bool traced (const std::vector<Range>& rs, std::uint32_t v) const;
     void logAccess (const char* what, std::uint32_t addr, std::uint8_t v);
+    void runInstrumented (std::uint64_t until);
+    void runEvents();
 
-    const FirmwareImage& fw_;
-    std::vector<std::uint8_t> ram_ = std::vector<std::uint8_t> (0x10000, 0);
-    std::vector<std::uint8_t> card_ = std::vector<std::uint8_t> (0x8000, 0xFF);
-    cpu::V50 v50_;
-    std::uint64_t clock_ = 0;
+    machine::M1Machine m_;
     std::uint32_t pc_ = 0;
     std::vector<std::uint32_t> stack_;                 // shadow call stack (return addresses)
-    std::multimap<std::uint64_t, std::vector<std::uint8_t>> midiSchedule_;
+    std::multimap<std::uint64_t, Action> schedule_;
+    std::unordered_map<std::uint32_t, cpu::DisasmLine> decodeCache_;
+    bool pendingIndirect_ = false;
 };
 
 } // namespace z1::tools

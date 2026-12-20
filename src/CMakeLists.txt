@@ -6,7 +6,10 @@ add_library(z1_core STATIC
     cpu/V50.cpp
     rom/Sha1.cpp
     rom/RomSet.cpp
-    rom/SysexPacking.cpp)
+    rom/SysexPacking.cpp
+    machine/Hd44780.cpp
+    machine/M1Machine.cpp
+    machine/FactoryReset.cpp)
 
 target_include_directories(z1_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(z1_core PUBLIC cxx_std_17)

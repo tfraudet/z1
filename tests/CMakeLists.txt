@@ -9,12 +9,15 @@ add_executable(z1_tests
     test_sha1.cpp
     test_sysex_packing.cpp
     test_rom.cpp
-    test_v50.cpp)
+    test_v50.cpp
+    test_machine.cpp)
 
 target_link_libraries(z1_tests PRIVATE z1_core Catch2::Catch2WithMain)
 
 # Tests needing the copyrighted ROMs are skipped when this folder is absent.
-target_compile_definitions(z1_tests PRIVATE Z1_ROM_DIR="${CMAKE_SOURCE_DIR}/roms/korgm1")
+target_compile_definitions(z1_tests PRIVATE
+    Z1_ROM_DIR="${CMAKE_SOURCE_DIR}/roms/korgm1"
+    Z1_PRELOAD_SYX="${CMAKE_SOURCE_DIR}/doc/M1_Preload/M1preld.syx")
 
 # --- SingleStepTests V20 runner (CPU core validation) -----------------------
 FetchContent_Declare(nlohmann_json

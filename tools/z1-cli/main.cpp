@@ -5,30 +5,40 @@
 //   z1-cli info     --roms DIR
 //   z1-cli dump     --roms DIR FILE                       interleaved 128 KiB image
 //   z1-cli disasm   --roms DIR SEG:OFF [COUNT]            linear disassembly
-//   z1-cli boot     --roms DIR [options]                  run the firmware, report I/O
+//   z1-cli run      --roms DIR [options]                  run the machine, show the LCD
+//   z1-cli boot     --roms DIR [options]                  run instrumented, report I/O
+//   z1-cli factory-reset --roms DIR SYX --ram-out FILE    load factory data through the panel
 //   z1-cli analyze  --roms DIR [options] [--out FILE]     recursive listing with symbols
 //   z1-cli xref     --roms DIR [options] TARGET...        who calls / reads / writes TARGET
 //
-// Common options for boot/analyze/xref:
-//   --clocks N           CPU clocks to run (default 80000000 = 10 s)
-//   --open-bus HEX       value read from unknown ports (default 00)
-//   --io PORT=HEX        fixed value for a port (repeatable)
-//   --trace-io RANGE     log accesses to ports in RANGE live, with call stack (repeatable)
-//   --trace-mem RANGE    log accesses to physical memory in RANGE (repeatable)
-//   --syx FILE[@CLOCK]   send a SysEx file on MIDI IN at CLOCK (default 5 s)
-//   --symbols FILE       symbol file (default doc/re/symbols.txt if present)
-//   --dump-ram FILE      write the 64 KiB RAM at the end of the run
+// Run options (T = time in seconds since power-on, DUR in seconds, default 0.1):
+//   --seconds S | --clocks N   duration (default 10 s)
+//   --press NAME@T[+DUR]       press a panel switch (names: see machine/Panel.h)
+//   --switch CODE@T[+DUR]      press a switch by matrix code (hex, column*8+row)
+//   --note N[:VEL]@T[+DUR]     play a key (MIDI note 36-96)
+//   --midi HEX@T               send bytes on MIDI IN, e.g. 903C64@2
+//   --syx FILE@T               send a SysEx file on MIDI IN
+//   --adc CH=VAL               set an ADC input (hex value)
+//   --ram-in FILE              battery RAM content at power-on (64 KiB)
+//   --ram-out FILE             write the RAM at the end (alias --dump-ram)
+//   --lcd                      print the LCD at the end
+//   --lcd-changes              print the LCD each time it changes
+//   --no-branding              keep the original boot banner
+//   --trace-io RANGE / --trace-mem RANGE   live traces with call stack (repeatable)
+//   --symbols FILE             symbol file (default doc/re/symbols.txt if present)
 #include "Analyzer.h"
 #include "TraceMachine.h"
 
 #include "cpu/V30Disasm.h"
+#include "machine/FactoryReset.h"
+#include "machine/Panel.h"
 #include "rom/RomSet.h"
 #include "rom/Sha1.h"
 
-#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -40,22 +50,46 @@ namespace {
 
 void usage()
 {
-    std::puts ("usage: z1-cli <info|dump|disasm|boot|analyze|xref> --roms DIR [options]\n"
-               "  dump FILE | disasm SEG:OFF [COUNT] | xref TARGET...\n"
-               "options: --clocks N --open-bus HEX --io PORT=HEX --trace-io RANGE --trace-mem RANGE\n"
-               "         --syx FILE[@CLOCK] --symbols FILE --out FILE --dump-ram FILE");
+    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|factory-reset|analyze|xref> --roms DIR [options]\n"
+               "  dump FILE | disasm SEG:OFF [COUNT] | factory-reset SYX | xref TARGET...\n"
+               "options: --seconds S --clocks N --press NAME@T[+D] --switch CODE@T[+D] --note N[:V]@T[+D]\n"
+               "         --midi HEX@T --syx FILE@T --adc CH=VAL --ram-in FILE --ram-out FILE --lcd --lcd-changes\n"
+               "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE");
 }
+
+constexpr double kClock = machine::M1Machine::kCpuClock;
+std::uint64_t secondsToClocks (double s) { return std::uint64_t (s * kClock + 0.5); }
+
+struct Event
+{
+    enum Kind { Switch, Note, Midi, Syx } kind;
+    int code = 0, velocity = 100;
+    double at = 0, duration = 0.1;
+    std::vector<std::uint8_t> bytes;
+};
 
 struct Options
 {
-    std::string command, romDir, symbolsPath, outPath, ramDump;
+    std::string command, romDir, symbolsPath, outPath, ramIn, ramOut;
     std::vector<std::string> positional;
     std::uint64_t clocks = 80'000'000;
-    int openBus = 0x00;
-    std::vector<std::pair<std::uint16_t, std::uint8_t>> ioValues;
     std::vector<Range> traceIo, traceMem;
-    std::vector<std::pair<std::string, std::uint64_t>> syx;
+    std::vector<Event> events;
+    std::vector<std::pair<int, int>> adc;
+    bool lcd = false, lcdChanges = false, branding = true;
 };
+
+/// Splits "X@T+D" into X, T and D. Returns false if '@' is missing.
+bool splitTimed (const std::string& s, std::string& what, double& at, double& dur)
+{
+    const auto p = s.rfind ('@');
+    if (p == std::string::npos) return false;
+    what = s.substr (0, p);
+    std::string t = s.substr (p + 1);
+    if (auto q = t.find ('+'); q != std::string::npos) { dur = std::atof (t.c_str() + q + 1); t = t.substr (0, q); }
+    at = std::atof (t.c_str());
+    return true;
+}
 
 bool parseArgs (int argc, char** argv, Options& o)
 {
@@ -70,14 +104,18 @@ bool parseArgs (int argc, char** argv, Options& o)
         if (a == "--roms" && (v = next()))           o.romDir = v;
         else if (a == "--symbols" && (v = next()))   o.symbolsPath = v;
         else if (a == "--out" && (v = next()))       o.outPath = v;
-        else if (a == "--dump-ram" && (v = next()))  o.ramDump = v;
+        else if ((a == "--ram-out" || a == "--dump-ram") && (v = next())) o.ramOut = v;
+        else if (a == "--ram-in" && (v = next()))    o.ramIn = v;
         else if (a == "--clocks" && (v = next()))    o.clocks = std::strtoull (v, nullptr, 0);
-        else if (a == "--open-bus" && (v = next()))  o.openBus = int (std::strtol (v, nullptr, 16));
-        else if (a == "--io" && (v = next()))
+        else if (a == "--seconds" && (v = next()))   o.clocks = secondsToClocks (std::atof (v));
+        else if (a == "--lcd")                       o.lcd = true;
+        else if (a == "--lcd-changes")               o.lcdChanges = true;
+        else if (a == "--no-branding")               o.branding = false;
+        else if (a == "--adc" && (v = next()))
         {
-            unsigned port = 0, val = 0;
-            if (std::sscanf (v, "%x=%x", &port, &val) != 2) return false;
-            o.ioValues.push_back ({ std::uint16_t (port), std::uint8_t (val) });
+            unsigned ch = 0, val = 0;
+            if (std::sscanf (v, "%u=%x", &ch, &val) != 2) return false;
+            o.adc.push_back ({ int (ch), int (val) });
         }
         else if ((a == "--trace-io" || a == "--trace-mem") && (v = next()))
         {
@@ -85,12 +123,35 @@ bool parseArgs (int argc, char** argv, Options& o)
             if (! parseRange (v, r)) return false;
             (a == "--trace-io" ? o.traceIo : o.traceMem).push_back (r);
         }
-        else if (a == "--syx" && (v = next()))
+        else if ((a == "--press" || a == "--switch" || a == "--note" || a == "--midi" || a == "--syx") && (v = next()))
         {
-            std::string s = v;
-            std::uint64_t at = 40'000'000;
-            if (auto p = s.rfind ('@'); p != std::string::npos) { at = std::strtoull (s.c_str() + p + 1, nullptr, 0); s = s.substr (0, p); }
-            o.syx.push_back ({ s, at });
+            Event e {};
+            std::string what;
+            if (! splitTimed (v, what, e.at, e.duration)) { std::fprintf (stderr, "error: %s needs @TIME\n", a.c_str()); return false; }
+            if (a == "--press")
+            {
+                e.kind = Event::Switch;
+                e.code = machine::switchCode (what);
+                if (e.code < 0) { std::fprintf (stderr, "error: unknown switch '%s'\n", what.c_str()); return false; }
+            }
+            else if (a == "--switch") { e.kind = Event::Switch; e.code = int (std::strtol (what.c_str(), nullptr, 16)); }
+            else if (a == "--note")
+            {
+                e.kind = Event::Note;
+                if (std::sscanf (what.c_str(), "%d:%d", &e.code, &e.velocity) < 1) return false;
+            }
+            else if (a == "--midi")
+            {
+                e.kind = Event::Midi;
+                for (std::size_t k = 0; k + 1 < what.size(); k += 2)
+                    e.bytes.push_back (std::uint8_t (std::strtol (what.substr (k, 2).c_str(), nullptr, 16)));
+            }
+            else
+            {
+                e.kind = Event::Syx;
+                if (! readFile (what, e.bytes)) { std::fprintf (stderr, "error: cannot read %s\n", what.c_str()); return false; }
+            }
+            o.events.push_back (std::move (e));
         }
         else if (a.rfind ("--", 0) == 0) return false;
         else o.positional.push_back (a);
@@ -111,23 +172,69 @@ bool loadSymbols (const Options& o, Symbols& syms)
     return true;
 }
 
+void printLcd (const machine::Hd44780& lcd, double seconds)
+{
+    std::printf ("[%8.3f s] +----------------------------------------+ %s\n", seconds, lcd.displayOn() ? "" : "(display off)");
+    for (int r = 0; r < machine::Hd44780::kRows; ++r)
+        std::printf ("             |%s|\n", lcd.rowText (r).c_str());
+    std::printf ("             +----------------------------------------+\n");
+}
+
 bool runMachine (const Options& o, TraceMachine& m)
 {
-    m.openBus = std::uint8_t (o.openBus);
-    for (auto [p, v] : o.ioValues) m.ioReadValues[p] = v;
     m.traceIo = o.traceIo;
     m.traceMem = o.traceMem;
-    for (const auto& [file, at] : o.syx)
+    auto& mm = m.machine();
+    for (auto [ch, val] : o.adc) mm.setAdc (ch, std::uint8_t (val));
+
+    if (! o.ramIn.empty())
     {
-        std::vector<std::uint8_t> data;
-        if (! readFile (file, data)) { std::fprintf (stderr, "error: cannot read %s\n", file.c_str()); return false; }
-        m.scheduleMidi (at, std::move (data));
+        std::vector<std::uint8_t> ram;
+        if (! readFile (o.ramIn, ram) || ram.size() != mm.ram().size())
+        { std::fprintf (stderr, "error: %s must be a 64 KiB RAM image\n", o.ramIn.c_str()); return false; }
+        mm.ram() = ram;
+        mm.reset();
     }
-    m.run (o.clocks);
-    if (! o.ramDump.empty())
+
+    for (const auto& e : o.events)
     {
-        std::FILE* f = std::fopen (o.ramDump.c_str(), "wb");
-        if (! f) { std::fprintf (stderr, "error: cannot write %s\n", o.ramDump.c_str()); return false; }
+        const auto t0 = secondsToClocks (e.at), t1 = secondsToClocks (e.at + e.duration);
+        switch (e.kind)
+        {
+            case Event::Switch:
+                m.schedule (t0, [c = e.code] (machine::M1Machine& x) { x.setSwitch (c, true); });
+                m.schedule (t1, [c = e.code] (machine::M1Machine& x) { x.setSwitch (c, false); });
+                break;
+            case Event::Note:
+                m.schedule (t0, [n = e.code, v = e.velocity] (machine::M1Machine& x) { x.keyboard().keyDown (n, v); });
+                m.schedule (t1, [n = e.code] (machine::M1Machine& x) { x.keyboard().keyUp (n); });
+                break;
+            case Event::Midi:
+            case Event::Syx:
+                m.scheduleMidi (t0, e.bytes);
+                break;
+        }
+    }
+
+    if (o.lcdChanges)
+    {
+        auto last = std::make_shared<std::string>();
+        m.sliceClocks = 80000;    // 10 ms
+        m.onSlice = [last] (TraceMachine& t)
+        {
+            const auto& lcd = t.machine().lcd();
+            const std::string now = lcd.rowText (0) + lcd.rowText (1);
+            if (now != *last) { *last = now; printLcd (lcd, double (t.clock()) / kClock); }
+        };
+    }
+
+    m.run (o.clocks);
+
+    if (o.lcd) printLcd (mm.lcd(), double (m.clock()) / kClock);
+    if (! o.ramOut.empty())
+    {
+        std::FILE* f = std::fopen (o.ramOut.c_str(), "wb");
+        if (! f) { std::fprintf (stderr, "error: cannot write %s\n", o.ramOut.c_str()); return false; }
         std::fwrite (m.ram().data(), 1, m.ram().size(), f);
         std::fclose (f);
     }
@@ -174,6 +281,41 @@ int cmdDisasm (const FirmwareImage& fw, const Options& o)
                          : std::printf ("   ");
         std::printf (" %s\n", l.text.c_str());
         ip = std::uint16_t (ip + l.length);
+    }
+    return 0;
+}
+
+int cmdRun (const FirmwareImage& fw, const Options& o)
+{
+    TraceMachine m (fw);
+    m.instrument = false;
+    if (! runMachine (o, m)) return 1;
+    if (! m.midiOut.empty())
+    {
+        std::printf ("MIDI OUT (%zu bytes):", m.midiOut.size());
+        for (std::size_t i = 0; i < m.midiOut.size() && i < 64; ++i) std::printf (" %02X", m.midiOut[i]);
+        std::printf ("\n");
+    }
+    std::printf ("LEDs: %04X\n", m.machine().leds());
+    return 0;
+}
+
+int cmdFactoryReset (const FirmwareImage& fw, const Options& o)
+{
+    std::vector<std::uint8_t> syx;
+    if (o.positional.empty() || ! readFile (o.positional[0], syx))
+    { std::fprintf (stderr, "error: factory-reset needs a readable SysEx file\n"); return 2; }
+
+    machine::M1Machine m (fw);
+    std::string error;
+    if (! machine::factoryReset (m, syx, error)) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
+    printLcd (m.lcd(), double (m.clock()) / kClock);
+    if (! o.ramOut.empty())
+    {
+        std::FILE* f = std::fopen (o.ramOut.c_str(), "wb");
+        if (! f) { std::fprintf (stderr, "error: cannot write %s\n", o.ramOut.c_str()); return 1; }
+        std::fwrite (m.ram().data(), 1, m.ram().size(), f);
+        std::fclose (f);
     }
     return 0;
 }
@@ -340,11 +482,15 @@ int main (int argc, char** argv)
     std::string error;
     auto fw = FirmwareImage::load (o.romDir, kFirmwareRev19, error);
     if (! fw.isValid()) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
+    if (o.branding && o.command != "dump" && o.command != "analyze" && o.command != "xref" && o.command != "disasm")
+        fw.applyBranding();
 
     if (o.command == "info")    return cmdInfo (fw);
     if (o.command == "dump")    return cmdDump (fw, o);
     if (o.command == "disasm")  return cmdDisasm (fw, o);
+    if (o.command == "run")     return cmdRun (fw, o);
     if (o.command == "boot")    return cmdBoot (fw, o);
+    if (o.command == "factory-reset") return cmdFactoryReset (fw, o);
     if (o.command == "analyze") return cmdAnalyze (fw, o);
     if (o.command == "xref")    return cmdXref (fw, o);
     usage();
