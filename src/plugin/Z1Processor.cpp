@@ -4,6 +4,10 @@
 #include "machine/FactoryReset.h"
 #include "plugin/Z1Editor.h"
 
+#include <cmath>
+#include <cstring>
+#include <limits>
+
 namespace {
 constexpr double kMinSwitchHoldSeconds = 0.06;   // the firmware scans the switch matrix every ~37 ms
 }
@@ -87,13 +91,25 @@ void Z1Processor::loadRoms()
         if (machine_) ram = machine_->ram();
     }
 
+    // PCM and DSP mask ROMs: optional, the instrument is silent without them.
+    std::string pcmError;
+    auto pcm = std::make_unique<z1::PcmRom> (z1::PcmRom::load (romDirectory_.getFullPathName().toStdString(), pcmError));
+    if (const auto sub = romDirectory_.getChildFile ("korgm1"); ! pcm->isValid() && sub.isDirectory())
+    {
+        std::string subError;
+        auto alt = std::make_unique<z1::PcmRom> (z1::PcmRom::load (sub.getFullPathName().toStdString(), subError));
+        if (alt->isValid()) pcm = std::move (alt);
+    }
+
     if (fw->isValid())
     {
         fw->applyBranding();
         romStatus_ = juce::String (z1::kFirmwareRev19.name) + " OK";
+        romStatus_ += pcm->isValid() ? ", PCM OK" : ", no sound: " + juce::String (pcmError);
         const juce::SpinLock::ScopedLockType lock (machineLock_);
         machine_.reset();
         firmware_ = std::move (fw);
+        pcm_ = pcm->isValid() ? std::move (pcm) : nullptr;
         createMachine (ram.empty() ? nullptr : &ram);
     }
     else
@@ -102,6 +118,7 @@ void Z1Processor::loadRoms()
         const juce::SpinLock::ScopedLockType lock (machineLock_);
         machine_.reset();
         firmware_.reset();
+        pcm_.reset();
     }
 }
 
@@ -109,6 +126,7 @@ void Z1Processor::loadRoms()
 void Z1Processor::createMachine (const std::vector<std::uint8_t>* ram)
 {
     machine_ = std::make_unique<z1::machine::M1Machine> (*firmware_);
+    machine_->setSoundRoms (pcm_.get());
     if (ram && ram->size() == machine_->ram().size())
     {
         machine_->ram() = *ram;
@@ -121,8 +139,16 @@ void Z1Processor::createMachine (const std::vector<std::uint8_t>* ram)
 
 void Z1Processor::prepareToPlay (double sampleRate, int)
 {
+    using z1::sound::SoundChips;
     sampleRate_ = sampleRate > 0 ? sampleRate : 44100.0;
-    clockRemainder_ = 0.0;
+    ratio_ = SoundChips::kSampleRate / sampleRate_;
+
+    // Worst case per slice: kMaxSlice host samples, plus the resampler's look-ahead.
+    const auto internal = size_t (std::ceil (kMaxSlice * ratio_)) + 64;
+    for (auto& b : buses_) b.assign (internal, 0.0f);
+    for (auto& f : fifo2_) f.assign (2 * internal, 0.0f);
+    fifoCount_ = 0;
+    for (auto& r : resamplers_) r.reset();
 }
 
 bool Z1Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -248,12 +274,48 @@ void Z1Processor::midiOutByte (std::uint8_t b)
 }
 
 // --- audio ------------------------------------------------------------------------------
-void Z1Processor::runMachine (double samples)
+void Z1Processor::renderInternal (int n)
 {
-    const double clocks = samples * z1::machine::M1Machine::kCpuClock / sampleRate_ + clockRemainder_;
-    auto whole = std::int64_t (clocks);
-    clockRemainder_ = clocks - double (whole);
-    while (whole > 0) whole -= machine_->run (whole);
+    using z1::sound::SoundChips;
+    while (n > 0)
+    {
+        const int k = std::min (n, int (buses_[0].size()));
+        float* out[SoundChips::kBuses] { buses_[0].data(), buses_[1].data(), buses_[2].data(), buses_[3].data() };
+        machine_->render (k, out);
+
+        const int room = std::min (k, int (fifo2_[0].size()) - fifoCount_);
+        SoundChips::mixStereo (out, fifo2_[0].data() + fifoCount_, fifo2_[1].data() + fifoCount_, room);
+        fifoCount_ += room;
+        n -= k;
+    }
+}
+
+void Z1Processor::renderHost (float* left, float* right, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi)
+{
+    // Sound chip samples needed by the resampler for `n` output samples (with margin).
+    const int needed = int (std::ceil (n * ratio_)) + 4;
+    const int toRender = std::max (0, needed - fifoCount_);
+
+    // MIDI IN goes through the V50 serial unit, at its position within the slice.
+    int done = 0;
+    for (auto it = midi.findNextSamplePosition (hostOffset); it != midi.cend(); ++it)
+    {
+        const auto meta = *it;
+        if (meta.samplePosition >= hostEnd) break;
+        const int at = juce::jlimit (0, toRender, int ((meta.samplePosition - hostOffset) * ratio_));
+        midiOutSample_ = juce::jlimit (hostOffset, hostOffset + n - 1, meta.samplePosition);
+        renderInternal (at - done);
+        done = std::max (done, at);
+        for (int i = 0; i < meta.numBytes; ++i) machine_->midiIn (meta.data[i]);
+    }
+    midiOutSample_ = hostOffset;
+    renderInternal (toRender - done);
+
+    const int used = resamplers_[0].process (ratio_, fifo2_[0].data(), left, n);
+    resamplers_[1].process (ratio_, fifo2_[1].data(), right, n);
+    const int keep = std::max (0, fifoCount_ - used);
+    for (auto& f : fifo2_) std::memmove (f.data(), f.data() + used, size_t (keep) * sizeof (float));
+    fifoCount_ = keep;
 }
 
 void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -262,7 +324,7 @@ void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     buffer.clear();
 
     const juce::SpinLock::ScopedTryLockType lock (machineLock_);
-    if (! lock.isLocked() || ! machine_)
+    if (! lock.isLocked() || ! machine_ || buses_[0].empty())
     {
         midi.clear();
         return;
@@ -272,29 +334,24 @@ void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     midiOutTarget_ = &out;
     applyCommands();
 
-    // MIDI IN goes through the V50 serial unit, interleaved at its sample position.
-    int done = 0;
-    for (const auto meta : midi)
+    const int total = buffer.getNumSamples();
+    auto* left = buffer.getWritePointer (0);
+    auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    for (int pos = 0; pos < total; pos += kMaxSlice)
     {
-        const int pos = juce::jlimit (0, buffer.getNumSamples(), meta.samplePosition);
-        midiOutSample_ = done;
-        runMachine (pos - done);
-        done = pos;
-        const auto* data = meta.data;
-        for (int i = 0; i < meta.numBytes; ++i) machine_->midiIn (data[i]);
+        const int n = std::min (kMaxSlice, total - pos);
+        const int end = pos + n >= total ? std::numeric_limits<int>::max() : pos + n;   // late events go in the last slice
+        renderHost (left + pos, right != nullptr ? right + pos : left + pos, n, pos, end, midi);
     }
-    midiOutSample_ = done;
-    runMachine (buffer.getNumSamples() - done);
 
     midiOutTarget_ = nullptr;
     midi.swapWith (out);
     publishDisplay();
 
-    // The sound chips are not emulated yet (phases 5/6): the output stays silent.
     // MASTER VOLUME is an analog control after the DAC: a smoothed gain with a cubic taper.
     const float v = masterVolume_->get();
     const float gain = v * v * v;
-    buffer.applyGainRamp (0, buffer.getNumSamples(), lastGain_, gain);
+    buffer.applyGainRamp (0, total, lastGain_, gain);
     lastGain_ = gain;
 }
 

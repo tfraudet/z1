@@ -7,6 +7,8 @@ add_library(z1_core STATIC
     rom/Sha1.cpp
     rom/RomSet.cpp
     rom/SysexPacking.cpp
+    rom/PcmRom.cpp
+    sound/SoundChips.cpp
     machine/Hd44780.cpp
     machine/M1Machine.cpp
     machine/FactoryReset.cpp)

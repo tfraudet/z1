@@ -44,6 +44,8 @@ public:
     /// Called after each slice (at most every `sliceClocks`) when set.
     std::function<void (TraceMachine&)> onSlice;
     std::uint64_t sliceClocks = 8000;
+    /// Replaces M1Machine::run for the non-instrumented slices when set (audio rendering).
+    std::function<void (std::uint64_t clocks)> runner;
 
     void run (std::uint64_t clocks);
 

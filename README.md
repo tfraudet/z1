@@ -25,7 +25,21 @@ Artefacts: `build/Z1_artefacts/<Config>/{VST3,AU,Standalone}`.
 | `rev19-ic23-880219.bin` | `8df016ae172904eb94bc782a054bd783878c6f75` |
 | `rev19-ic32-880319.bin` | `2b96e054a08bf1091310d9367e35fbcf52003a80` |
 
-Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The plugin and the standalone app create this folder on first launch. Another folder can be chosen with **SYSTEM → Select ROM folder…**. That choice applies to every instance and is stored in `Zazart/Z1/Preferences.settings`, not in projects. The `Z1_ROM_DIR` environment variable takes precedence over both. The standalone app keeps its own settings in `Zazart/Z1/Z1.settings`.
+The sound needs the PCM and DSP mask ROMs (the instrument boots without them, but stays silent):
+
+| File | SHA-1 |
+|---|---|
+| `ic20.bin` (DSP mask ROM, filter tables; `ic26.bin` or `ic30.bin` also accepted, same content) | `4759e8918961f080f2607d8213a789c7a81228d0` |
+| `ic36.bin` | `964fd245e46b4adf63b9b03b0490117b6df5e272` |
+| `ic37.bin` | `aa339c0972662d38773cdb533ceb0feb30b62eda` |
+| `ic38.bin` | `d2ecd6e7a8fdf6b52fc083628b92233a13db8198` |
+| `ic39.bin` | `6cbbd8421f777f3d39644474daac2b15f9636810` |
+| `ic40.bin` | `aa5a99ac697d673cf758eae323cbaeca0bb6f243` |
+| `ic41.bin` | `6952b5b8c2a72c3a515444f1d1841dc27fadd62a` |
+| `ic42.bin` | `9bda08cf5bddb733f203ed2f6622f18d9635d575` |
+| `ic43.bin` | `bf87f16fa6af1a3076c19c12901b02cbefac3fce` |
+
+Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The PCM files can also sit in a `korgm1p1` subfolder of either. The plugin and the standalone app create this folder on first launch. Another folder can be chosen with **SYSTEM → Select ROM folder…**. That choice applies to every instance and is stored in `Zazart/Z1/Preferences.settings`, not in projects. The `Z1_ROM_DIR` environment variable takes precedence over both. The standalone app keeps its own settings in `Zazart/Z1/Z1.settings`.
 
 ## Command-line tool
 
@@ -41,6 +55,7 @@ $Z run     --roms roms/korgm1 --ram-in factory.bin --note 60:100@3 --lcd
 $Z boot    --roms roms/korgm1 --clocks 80000000              # run 10 s instrumented, report I/O usage
 $Z soundlog --roms roms/korgm1 --ram-in factory.bin --note 60:100@3+1 --seconds 6 --summary   # sound chip writes
 $Z curves  --roms roms/korgm1 --ram-in factory.bin --note 60:100@3+1 --seconds 9 --from 2.99 --svg curves.svg --out curves.csv
+$Z render  --roms roms/korgm1 --ram-in factory.bin --midi C001@2.5 --note 60:100@3+2 --seconds 7 --from 3 --out piano.wav   # audio (31.25 kHz WAV)
 $Z boot    --roms roms/korgm1 --trace-io 0800-0804 --note 60@3 --seconds 3.5
 $Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing with symbols
 $Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references

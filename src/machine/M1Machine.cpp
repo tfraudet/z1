@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "M1Machine.h"
 
+#include <algorithm>
+
 namespace z1::machine {
 
 namespace {
@@ -101,6 +103,8 @@ void M1Machine::reset()
     tg_.fill (0);
     vdf_.fill (0);
     mde_.fill (0);
+    sound_.reset();
+    clockDebt_ = 0;
     adcResult_ = 0;
     v50_.reset();
     updateIrqs();
@@ -145,6 +149,30 @@ std::int64_t M1Machine::run (std::int64_t clocks)
     const auto done = v50_.run (clocks);
     clock_ += std::uint64_t (done);
     return done;
+}
+
+void M1Machine::setSoundRoms (const PcmRom* pcm)
+{
+    if (pcm != nullptr && pcm->isValid())
+        sound_.setRoms (pcm->words().data(), pcm->words().size(), pcm->maskRom().data());
+    else
+        sound_.setRoms (nullptr, 0, nullptr);
+}
+
+void M1Machine::render (int samples, float* const* buses)
+{
+    // Register writes take effect at the end of the CPU slice: 8 samples = 256 us.
+    constexpr int kChunk = 8;
+    for (int done = 0; done < samples;)
+    {
+        const int n = std::min (kChunk, samples - done);
+        clockDebt_ += std::int64_t (n) * sound::SoundChips::kClocksPerSample;
+        while (clockDebt_ > 0) clockDebt_ -= run (clockDebt_);
+        float* out[sound::SoundChips::kBuses];
+        for (int b = 0; b < sound::SoundChips::kBuses; ++b) out[b] = buses[b] + done;
+        sound_.render (n, out);
+        done += n;
+    }
 }
 
 int M1Machine::step()
@@ -210,8 +238,7 @@ std::uint8_t M1Machine::ioRead8 (std::uint16_t p)
     else if (p >= 0x0800 && p < 0x0810) { v = scanner_.read ((p >> 1) & 7); updateIrqs(); }
     else if (p >= 0x0900 && p < 0x0A00) v = adcResult_;
     else if (p >= 0x0A00 && p < 0x0A10) v = ppiRead ((p >> 1) & 7);
-    else if (p >= 0x1200 && p < 0x1220) v = tg_[(p - 0x1000) >> 1] & 1; // TG voice status: key-on latch (H30)
-    else if (p >= 0x1000 && p < 0x1400) v = 0x00;                    // TG: never busy (1254 bit 0)
+    else if (p >= 0x1000 && p < 0x1400) v = sound_.read (p);         // TG: voice status (H30), never busy
     if (probe_) probe_->ioAccess (p, v, false);
     return v;
 }
@@ -223,6 +250,7 @@ void M1Machine::ioWrite8 (std::uint16_t p, std::uint8_t v)
     if (p >= 0x0200 && p < 0x0500)
     {
         vdf_[(p - 0x200) >> 1] = v;
+        sound_.write (p, v);
         if (onSoundWrite) onSoundWrite (p, v);
     }
     else if (p >= 0x0500 && p < 0x0510)
@@ -235,6 +263,7 @@ void M1Machine::ioWrite8 (std::uint16_t p, std::uint8_t v)
     else if (p >= 0x1000 && p < 0x1400)
     {
         tg_[(p - 0x1000) >> 1] = v;
+        sound_.write (p, v);
         if (onSoundWrite) onSoundWrite (p, v);
     }
 }
