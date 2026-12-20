@@ -92,7 +92,7 @@ std::string Hd44780::rowText (int row) const
     for (int c = 0; c < kColumns; ++c)
     {
         const auto ch = charAt (row, c);
-        s += ch < 8 ? '#' : (ch >= 0x20 && ch < 0x7F ? char (ch) : '?');
+        s += ch < 16 ? '#' : (ch >= 0x20 && ch < 0x7F ? char (ch) : '?');   // 00-0F = CGRAM (08-0F mirror 00-07)
     }
     return s;
 }

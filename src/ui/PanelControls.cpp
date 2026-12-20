@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MIT
+#include "ui/PanelControls.h"
+
+namespace z1::ui {
+
+juce::Font legendFont (float height)
+{
+    return juce::Font (juce::FontOptions (height, juce::Font::bold)).withHorizontalScale (0.92f);
+}
+
+// ===========================================================================
+// Fader
+// ===========================================================================
+juce::Rectangle<float> Fader::capBounds() const
+{
+    const auto b = getLocalBounds().toFloat();
+    const float capH = juce::jmin (26.0f, b.getHeight() * 0.2f);
+    const float travel = b.getHeight() - capH;
+    const float y = b.getY() + (1.0f - value_) * travel;
+    return { b.getCentreX() - b.getWidth() * 0.5f, y, b.getWidth(), capH };
+}
+
+float Fader::valueAt (float y) const
+{
+    const auto b = getLocalBounds().toFloat();
+    const float capH = capBounds().getHeight();
+    return juce::jlimit (0.0f, 1.0f, 1.0f - (y - b.getY() - capH * 0.5f) / (b.getHeight() - capH));
+}
+
+void Fader::setValue (float v, bool notify)
+{
+    v = juce::jlimit (0.0f, 1.0f, v);
+    if (juce::exactlyEqual (v, value_)) return;
+    value_ = v;
+    repaint();
+    if (notify && onChange) onChange (value_);
+}
+
+void Fader::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    const float cx = b.getCentreX();
+    const float capH = capBounds().getHeight();
+
+    // Scale marks on both sides.
+    g.setColour (colours::legendDim);
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float y = b.getY() + capH * 0.5f + (b.getHeight() - capH) * float (i) / 10.0f;
+        const float len = (i % 5 == 0) ? 5.0f : 3.0f;
+        g.drawLine (b.getX(), y, b.getX() + len, y, 0.8f);
+        g.drawLine (b.getRight() - len, y, b.getRight(), y, 0.8f);
+    }
+
+    // Slot.
+    const juce::Rectangle<float> slot (cx - 2.5f, b.getY() + 2.0f, 5.0f, b.getHeight() - 4.0f);
+    g.setColour (juce::Colours::black);
+    g.fillRoundedRectangle (slot, 2.0f);
+    g.setColour (juce::Colour (0x30ffffff));
+    g.drawLine (slot.getRight() + 0.5f, slot.getY() + 2.0f, slot.getRight() + 0.5f, slot.getBottom() - 2.0f, 0.6f);
+
+    // Cap: dark grey block with grip lines and a white index.
+    auto cap = capBounds().reduced (b.getWidth() * 0.18f, 1.0f);
+    g.setColour (juce::Colour (0x60000000));
+    g.fillRoundedRectangle (cap.translated (0.0f, 2.0f), 2.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a4b50), cap.getX(), cap.getY(),
+                                             juce::Colour (0xff1b1c1f), cap.getX(), cap.getBottom(), false));
+    g.fillRoundedRectangle (cap, 2.0f);
+    g.setColour (juce::Colour (0x40ffffff));
+    for (int i = 1; i < 5; ++i)
+    {
+        const float y = cap.getY() + cap.getHeight() * float (i) / 5.0f;
+        if (i == 2 || i == 3) continue;
+        g.drawLine (cap.getX() + 2.0f, y, cap.getRight() - 2.0f, y, 0.6f);
+    }
+    g.setColour (colours::legend);
+    g.fillRect (cap.getX() + 1.5f, cap.getCentreY() - 0.75f, cap.getWidth() - 3.0f, 1.5f);
+}
+
+void Fader::mouseDown (const juce::MouseEvent& e)
+{
+    const auto cap = capBounds();
+    dragOffset_ = cap.contains (e.position) ? e.position.y - cap.getCentreY() : 0.0f;
+    if (onDragStart) onDragStart();
+    setValue (valueAt (e.position.y - dragOffset_), true);
+}
+
+void Fader::mouseDrag (const juce::MouseEvent& e)
+{
+    setValue (valueAt (e.position.y - dragOffset_), true);
+}
+
+void Fader::mouseUp (const juce::MouseEvent&)
+{
+    if (onDragEnd) onDragEnd();
+}
+
+void Fader::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
+{
+    if (onDragStart) onDragStart();
+    setValue (value_ + w.deltaY * 0.25f, true);
+    if (onDragEnd) onDragEnd();
+}
+
+// ===========================================================================
+// RoundKey
+// ===========================================================================
+void RoundKey::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    const float d = juce::jmin (b.getHeight(), b.getWidth() * (hasLed_ ? 0.62f : 1.0f));
+    const juce::Rectangle<float> key (b.getRight() - d - (hasLed_ ? 0.0f : (b.getWidth() - d) * 0.5f),
+                                      b.getCentreY() - d * 0.5f, d, d);
+
+    if (hasLed_)
+    {
+        const juce::Rectangle<float> led (b.getX() + 1.0f, b.getCentreY() - d * 0.17f, d * 0.34f, d * 0.34f);
+        if (led_)
+        {
+            g.setGradientFill (juce::ColourGradient (colours::ledOn.withAlpha (0.45f), led.getCentre(),
+                                                     colours::ledOn.withAlpha (0.0f), led.getCentre().translated (d * 0.5f, 0.0f), true));
+            g.fillEllipse (led.expanded (d * 0.35f));
+        }
+        g.setColour (led_ ? colours::ledOn : colours::ledOff);
+        g.fillEllipse (led);
+        g.setColour (juce::Colour (led_ ? 0xb0ffd0c0 : 0x30ffffff));
+        g.fillEllipse (led.reduced (led.getWidth() * 0.3f).translated (-led.getWidth() * 0.1f, -led.getHeight() * 0.1f));
+    }
+
+    // Shadow, bezel ring and dome.
+    g.setColour (juce::Colour (0x80000000));
+    g.fillEllipse (key.translated (0.0f, d * 0.08f));
+    g.setColour (juce::Colour (0xff0d0d0f));
+    g.fillEllipse (key);
+    const auto dome = key.reduced (d * 0.09f).translated (0.0f, down_ ? d * 0.04f : 0.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (down_ ? 0xff2a2b2f : 0xff45464c), dome.getX(), dome.getY(),
+                                             juce::Colour (0xff141518), dome.getRight(), dome.getBottom(), false));
+    g.fillEllipse (dome);
+    g.setColour (juce::Colour (0x28ffffff));
+    g.drawEllipse (dome.reduced (0.5f), 0.7f);
+}
+
+void RoundKey::mouseDown (const juce::MouseEvent&)
+{
+    down_ = true;
+    repaint();
+    if (onPress) onPress (code_, true);
+}
+
+void RoundKey::mouseUp (const juce::MouseEvent&)
+{
+    down_ = false;
+    repaint();
+    if (onPress) onPress (code_, false);
+}
+
+// ===========================================================================
+// FlatKey
+// ===========================================================================
+void FlatKey::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (juce::Colour (0x90000000));
+    g.fillRoundedRectangle (b.translated (0.0f, 1.5f), 2.0f);
+    if (down_) b = b.translated (0.0f, 1.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (down_ ? 0xff26272b : 0xff3c3d42), b.getX(), b.getY(),
+                                             juce::Colour (0xff17181b), b.getX(), b.getBottom(), false));
+    g.fillRoundedRectangle (b, 2.0f);
+    g.setColour (juce::Colour (0x30ffffff));
+    g.drawLine (b.getX() + 2.0f, b.getY() + 0.8f, b.getRight() - 2.0f, b.getY() + 0.8f, 0.7f);
+}
+
+void FlatKey::mouseDown (const juce::MouseEvent&)
+{
+    down_ = true;
+    repaint();
+    if (onPress) onPress (code_, true);
+}
+
+void FlatKey::mouseUp (const juce::MouseEvent&)
+{
+    down_ = false;
+    repaint();
+    if (onPress) onPress (code_, false);
+}
+
+// ===========================================================================
+// Joystick
+// ===========================================================================
+juce::Rectangle<float> Joystick::travel() const
+{
+    const auto b = getLocalBounds().toFloat();
+    return b.withSizeKeepingCentre (b.getHeight() * 0.62f, b.getHeight() * 0.62f);
+}
+
+void Joystick::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+
+    // Oval housing.
+    auto housing = b.reduced (2.0f);
+    g.setColour (juce::Colour (0x90000000));
+    g.fillEllipse (housing.translated (0.0f, 3.0f));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1a1b1e), housing.getX(), housing.getY(),
+                                             juce::Colour (0xff050506), housing.getX(), housing.getBottom(), false));
+    g.fillEllipse (housing);
+    g.setColour (juce::Colour (0x22ffffff));
+    g.drawEllipse (housing.reduced (1.0f), 1.0f);
+
+    // Square gate with diagonal guides.
+    const auto t = travel();
+    const auto gate = t.expanded (t.getWidth() * 0.12f);
+    g.setColour (juce::Colour (0xff101113));
+    g.fillRoundedRectangle (gate, 6.0f);
+    g.setColour (juce::Colour (0x26ffffff));
+    g.drawRoundedRectangle (gate, 6.0f, 1.0f);
+    g.drawLine ({ gate.getTopLeft(), t.getTopLeft() }, 0.8f);
+    g.drawLine ({ gate.getTopRight(), t.getTopRight() }, 0.8f);
+    g.drawLine ({ gate.getBottomLeft(), t.getBottomLeft() }, 0.8f);
+    g.drawLine ({ gate.getBottomRight(), t.getBottomRight() }, 0.8f);
+
+    // Stick.
+    const juce::Point<float> c (t.getCentreX() + pos_.x * t.getWidth() * 0.5f, t.getCentreY() + pos_.y * t.getHeight() * 0.5f);
+    const float r = t.getWidth() * 0.2f;
+    g.setColour (juce::Colour (0x90000000));
+    g.fillEllipse (juce::Rectangle<float> (r * 2.2f, r * 2.2f).withCentre (c.translated (r * 0.25f, r * 0.35f)));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff55565c), c.translated (-r * 0.6f, -r * 0.6f),
+                                             juce::Colour (0xff0e0f11), c.translated (r, r), true));
+    g.fillEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c));
+    g.setColour (juce::Colour (0x40ffffff));
+    g.drawEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c).reduced (0.5f), 0.7f);
+}
+
+void Joystick::moveTo (juce::Point<float> p)
+{
+    p.x = juce::jlimit (-1.0f, 1.0f, p.x);
+    p.y = juce::jlimit (-1.0f, 1.0f, p.y);
+    if (juce::exactlyEqual (p.x, pos_.x) && juce::exactlyEqual (p.y, pos_.y)) return;
+    pos_ = p;
+    repaint();
+    if (onMove) onMove (pos_.x, -pos_.y);
+}
+
+void Joystick::mouseDown (const juce::MouseEvent& e)
+{
+    stopTimer();
+    mouseDrag (e);
+}
+
+void Joystick::mouseDrag (const juce::MouseEvent& e)
+{
+    const auto t = travel();
+    moveTo ({ (e.position.x - t.getCentreX()) / (t.getWidth() * 0.5f), (e.position.y - t.getCentreY()) / (t.getHeight() * 0.5f) });
+}
+
+void Joystick::mouseUp (const juce::MouseEvent&)
+{
+    startTimerHz (60);    // spring back to the centre
+}
+
+void Joystick::timerCallback()
+{
+    auto p = pos_ * 0.55f;
+    if (std::abs (p.x) < 0.01f && std::abs (p.y) < 0.01f) { p = {}; stopTimer(); }
+    moveTo (p);
+}
+
+// ===========================================================================
+// CardSlot
+// ===========================================================================
+void CardSlot::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    g.setColour (colours::legend);
+    g.setFont (legendFont (7.5f));
+    g.drawText ("PROG/SEQ DATA", b.withHeight (10.0f), juce::Justification::centred);
+
+    const juce::Rectangle<float> slot (b.getX() + 2.0f, b.getY() + 14.0f, b.getWidth() - 4.0f, 7.0f);
+    g.setColour (juce::Colour (0xff050506));
+    g.fillRoundedRectangle (slot, 1.5f);
+    g.setColour (juce::Colour (0x40ffffff));
+    g.drawLine (slot.getX() + 1.0f, slot.getBottom() + 0.6f, slot.getRight() - 1.0f, slot.getBottom() + 0.6f, 0.6f);
+
+    if (card_.isNotEmpty())
+    {
+        const auto card = slot.reduced (6.0f, 1.5f);
+        g.setColour (juce::Colour (0xff8a8f96));
+        g.fillRect (card);
+        g.setColour (juce::Colour (0xff1a1b1e));
+        g.setFont (juce::FontOptions (5.0f));
+        g.drawText (card_, card, juce::Justification::centred, true);
+    }
+}
+
+} // namespace z1::ui

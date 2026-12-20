@@ -54,7 +54,11 @@ juce_add_plugin(Z1
 
 target_sources(Z1 PRIVATE
     src/plugin/Z1Processor.cpp
-    src/plugin/Z1Editor.cpp)
+    src/plugin/Z1Editor.cpp
+    src/ui/PanelControls.cpp
+    src/ui/LcdDisplay.cpp
+    src/ui/KeyboardView.cpp
+    src/ui/PanelView.cpp)
 
 target_compile_definitions(Z1 PUBLIC
     JUCE_WEB_BROWSER=0
@@ -73,6 +77,7 @@ target_link_libraries(Z1
 
 if(Z1_BUILD_CLI)
     add_subdirectory(tools/z1-cli)
+    add_subdirectory(tools/z1-snapshot)
 endif()
 
 if(Z1_BUILD_TESTS)

@@ -44,9 +44,15 @@ $Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing
 $Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
 ```
 
+`z1-snapshot` renders the panel off-screen (PNG at 100 % and 200 %) after a headless run, and `z1-snapshot --self-test` clicks every control (also run by `ctest`):
+
+```sh
+build/tools/z1-snapshot/z1-snapshot_artefacts/Release/z1-snapshot --roms roms/korgm1 --ram factory.bin --press seq@3 panel
+```
+
 Panel switch names for `--press`: `int card combi edit-combi prog edit-prog seq global up down a`…`h page- page+ 0`…`9 bank-hold compare rec start-stop`. Times are in seconds since power-on; the firmware ignores the panel during its first 2 seconds.
 
-In the plugin, **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
+In the plugin, the **SYSTEM** key (top left) opens a menu: ROM folder, factory reset, card, window size. The on-screen keyboard covers 3 octaves; shift it with the OCTAVE keys. Velocity depends on where the key is hit (front = loud). Dragging down on a held key, or pressing harder on a Force Touch trackpad, gives aftertouch. **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
 
 `analyze` and `xref` read symbols from `doc/re/symbols.txt` when present (`--symbols FILE` to override).
 

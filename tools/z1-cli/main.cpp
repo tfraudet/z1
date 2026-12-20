@@ -18,7 +18,7 @@
 //   --note N[:VEL]@T[+DUR]     play a key (MIDI note 36-96)
 //   --midi HEX@T               send bytes on MIDI IN, e.g. 903C64@2
 //   --syx FILE@T               send a SysEx file on MIDI IN
-//   --adc CH=VAL               set an ADC input (hex value)
+//   --adc CH=VAL[@T]           set an ADC input (hex value), at power-on or at time T
 //   --ram-in FILE              battery RAM content at power-on (64 KiB)
 //   --ram-out FILE             write the RAM at the end (alias --dump-ram)
 //   --lcd                      print the LCD at the end
@@ -62,7 +62,7 @@ std::uint64_t secondsToClocks (double s) { return std::uint64_t (s * kClock + 0.
 
 struct Event
 {
-    enum Kind { Switch, Note, Midi, Syx } kind;
+    enum Kind { Switch, Note, Midi, Syx, Adc } kind;
     int code = 0, velocity = 100;
     double at = 0, duration = 0.1;
     std::vector<std::uint8_t> bytes;
@@ -115,7 +115,16 @@ bool parseArgs (int argc, char** argv, Options& o)
         {
             unsigned ch = 0, val = 0;
             if (std::sscanf (v, "%u=%x", &ch, &val) != 2) return false;
-            o.adc.push_back ({ int (ch), int (val) });
+            if (const char* at = std::strchr (v, '@'))
+            {
+                Event e {};
+                e.kind = Event::Adc;
+                e.code = int (ch);
+                e.velocity = int (val);
+                e.at = std::atof (at + 1);
+                o.events.push_back (std::move (e));
+            }
+            else o.adc.push_back ({ int (ch), int (val) });
         }
         else if ((a == "--trace-io" || a == "--trace-mem") && (v = next()))
         {
@@ -178,6 +187,16 @@ void printLcd (const machine::Hd44780& lcd, double seconds)
     for (int r = 0; r < machine::Hd44780::kRows; ++r)
         std::printf ("             |%s|\n", lcd.rowText (r).c_str());
     std::printf ("             +----------------------------------------+\n");
+    std::string special;
+    for (int r = 0; r < machine::Hd44780::kRows; ++r)
+        for (int c = 0; c < machine::Hd44780::kColumns; ++c)
+            if (const auto ch = lcd.charAt (r, c); ch < 0x20 || ch >= 0x7F)
+            {
+                char b[24];
+                std::snprintf (b, sizeof b, " r%dc%02d=%02X", r, c, ch);
+                special += b;
+            }
+    if (! special.empty()) std::printf ("             special:%s\n", special.c_str());
 }
 
 bool runMachine (const Options& o, TraceMachine& m)
@@ -208,6 +227,9 @@ bool runMachine (const Options& o, TraceMachine& m)
             case Event::Note:
                 m.schedule (t0, [n = e.code, v = e.velocity] (machine::M1Machine& x) { x.keyboard().keyDown (n, v); });
                 m.schedule (t1, [n = e.code] (machine::M1Machine& x) { x.keyboard().keyUp (n); });
+                break;
+            case Event::Adc:
+                m.schedule (t0, [c = e.code, v = e.velocity] (machine::M1Machine& x) { x.setAdc (c, std::uint8_t (v)); });
                 break;
             case Event::Midi:
             case Event::Syx:
