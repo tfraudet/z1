@@ -63,7 +63,9 @@ PanelView::PanelView()
     addAndMakeVisible (value_);
     value_.setBounds (452, 146, 26, 108);
     value_.setValue (0.0f);
-    value_.onChange = [this] (float v) { if (onAdc) onAdc (m::M1Machine::AdcValue, juce::roundToInt (v * 255.0f)); };
+    value_.onChange = [this] (float v) { if (onValue) onValue (v); };
+    value_.onDragStart = [this] { valueDragging_ = true; if (onValueGestureStart) onValueGestureStart(); };
+    value_.onDragEnd = [this] { valueDragging_ = false; if (onValueGestureEnd) onValueGestureEnd(); };
     legends_.push_back ({ "VALUE", { 445, 130, 40, 10 }, juce::Justification::centred, 7.0f });
 
     addFlat (switchCode ("up"), { 488, 152, 36, 18 }, "UP");
@@ -107,12 +109,9 @@ PanelView::PanelView()
     // ---- joystick and octave keys on the left platform ----
     addAndMakeVisible (joystick_);
     joystick_.setBounds (70, 336, 170, 128);
-    joystick_.onMove = [this] (float x, float y)
-    {
-        if (! onAdc) return;
-        onAdc (m::M1Machine::AdcPitch, juce::jlimit (0, 255, juce::roundToInt ((x + 1.0f) * 127.5f)));
-        onAdc (m::M1Machine::AdcModulation, juce::jlimit (0, 255, juce::roundToInt ((y + 1.0f) * 127.5f)));
-    };
+    joystick_.onMove = [this] (float x, float y) { if (onJoystick) onJoystick (x, y); };
+    joystick_.onGestureStart = [this] { if (onJoystickGestureStart) onJoystickGestureStart(); };
+    joystick_.onGestureEnd = [this] { if (onJoystickGestureEnd) onJoystickGestureEnd(); };
 
     addAndMakeVisible (octaveDown_);
     addAndMakeVisible (octaveUp_);

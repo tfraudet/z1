@@ -2,6 +2,7 @@
 #include "plugin/Z1Processor.h"
 
 #include "machine/FactoryReset.h"
+#include "machine/Panel.h"
 #include "plugin/Z1Editor.h"
 
 #include <algorithm>
@@ -14,7 +15,9 @@ constexpr double kMinSwitchHoldSeconds = 0.06;   // the firmware scans the switc
 }
 
 Z1Processor::Z1Processor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (BusesProperties()
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Out 3/4", juce::AudioChannelSet::stereo(), false))
 {
     // ROM folder, by priority: Z1_ROM_DIR, the folder chosen with SYSTEM (machine-wide
     // preference, not saved in projects), then the default support folder.
@@ -28,6 +31,12 @@ Z1Processor::Z1Processor()
 
     addParameter (masterVolume_ = new juce::AudioParameterFloat (juce::ParameterID { "master", 1 }, "Master Volume",
                                                                   juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f));
+    addParameter (joystickX_ = new juce::AudioParameterFloat (juce::ParameterID { "joystickX", 1 }, "Joystick X (Pitch)",
+                                                               juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
+    addParameter (joystickY_ = new juce::AudioParameterFloat (juce::ParameterID { "joystickY", 1 }, "Joystick Y (Mod)",
+                                                               juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
+    addParameter (value_ = new juce::AudioParameterFloat (juce::ParameterID { "value", 1 }, "Value Slider",
+                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f));
     midiOutMessage_.reserve (4096);
     loadRoms();
 }
@@ -178,12 +187,16 @@ void Z1Processor::createMachine (const std::vector<std::uint8_t>* ram)
 {
     machine_ = std::make_unique<z1::machine::M1Machine> (*firmware_);
     machine_->setSoundRoms (pcm_.get());
+    scriptSize_ = scriptPos_ = 0;
     if (ram && ram->size() == machine_->ram().size())
     {
         machine_->ram() = *ram;
         machine_->reset();
+        scheduleSelection (*ram);
     }
     machine_->setMidiOut ([this] (std::uint8_t b) { midiOutByte (b); });
+    using M = z1::machine::M1Machine;
+    lastAdc_ = { machine_->adc (M::AdcPitch), machine_->adc (M::AdcModulation), machine_->adc (M::AdcValue) };
     pendingRelease_ = 0;
     lastLcdRevision_ = ~0u;
 }
@@ -197,21 +210,32 @@ void Z1Processor::prepareToPlay (double sampleRate, int)
     // Worst case per slice: kMaxSlice host samples, plus the resampler's look-ahead.
     const auto internal = size_t (std::ceil (kMaxSlice * ratio_)) + 64;
     for (auto& b : buses_) b.assign (internal, 0.0f);
-    for (auto& f : fifo2_) f.assign (2 * internal, 0.0f);
+    for (auto& f : fifo_) f.assign (2 * internal, 0.0f);
+    scratch_.assign (kMaxSlice, 0.0f);
     fifoCount_ = 0;
     for (auto& r : resamplers_) r.reset();
+    // The windowed-sinc resampler delays the sound by 100 sound chip samples (3.2 ms).
+    setLatencySamples (juce::roundToInt (juce::WindowedSincInterpolator::getBaseLatency() / ratio_));
 }
 
 bool Z1Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    // Outputs 1/2 always; outputs 3/4 optional (they also reach 1/2 through the program's
+    // output 3/4 pans).
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false;
+    if (layouts.outputBuses.size() > 1)
+    {
+        const auto aux = layouts.getChannelSet (false, 1);
+        if (! aux.isDisabled() && aux != juce::AudioChannelSet::stereo()) return false;
+    }
+    return layouts.inputBuses.isEmpty();
 }
 
 // --- UI commands -----------------------------------------------------------------
 void Z1Processor::push (const Command& c)
 {
     const juce::SpinLock::ScopedLockType lock (pushLock_);
-    const auto scope = fifo_.write (1);
+    const auto scope = commandFifo_.write (1);
     if (scope.blockSize1 > 0) commands_[size_t (scope.startIndex1)] = c;
 }
 
@@ -220,7 +244,7 @@ void Z1Processor::applyCommands()
     auto& m = *machine_;
     const auto minHold = std::uint64_t (kMinSwitchHoldSeconds * z1::machine::M1Machine::kCpuClock);
 
-    const auto scope = fifo_.read (fifo_.getNumReady());
+    const auto scope = commandFifo_.read (commandFifo_.getNumReady());
     auto apply = [&] (const Command& c)
     {
         switch (c.type)
@@ -248,6 +272,57 @@ void Z1Processor::applyCommands()
                 m.setSwitch (code, false);
                 pendingRelease_ &= ~(1ull << code);
             }
+}
+
+void Z1Processor::scheduleSelection (const std::vector<std::uint8_t>& ram)
+{
+    using M = z1::machine::M1Machine;
+    using z1::machine::switchCode;
+    scriptSize_ = scriptPos_ = 0;
+    scriptStart_ = machine_->clock();
+    if (ram.size() <= M::kRamCombi) return;
+    const int mode = ram[M::kRamMode];
+    if (mode != M::ModeProg && mode != M::ModeCombi) return;
+    const int number = ram[mode == M::ModeProg ? M::kRamProgram : M::kRamCombi];
+    if (number <= 0 || number > 99) return;
+
+    // The firmware accepts keys ~2 s after the power cycle: mode key, then two digits.
+    const char* digits[] { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+    const int keys[3] { switchCode (mode == M::ModeProg ? "prog" : "combi"), switchCode (digits[number / 10]),
+                        switchCode (digits[number % 10]) };
+    for (int k = 0; k < 3; ++k)
+    {
+        const double at = 2.2 + 0.25 * k;
+        script_[size_t (scriptSize_++)] = { at, keys[k], true };
+        script_[size_t (scriptSize_++)] = { at + 0.1, keys[k], false };
+    }
+}
+
+void Z1Processor::runSelectionScript()
+{
+    auto& m = *machine_;
+    while (scriptPos_ < scriptSize_)
+    {
+        const auto& s = script_[size_t (scriptPos_)];
+        if (double (m.clock() - scriptStart_) < s.at * z1::machine::M1Machine::kCpuClock) break;
+        m.setSwitch (s.code, s.down);
+        ++scriptPos_;
+    }
+}
+
+void Z1Processor::applyControlParameters()
+{
+    using M = z1::machine::M1Machine;
+    const auto code = [] (float v) { return juce::jlimit (0, 255, juce::roundToInt (v * 255.0f)); };
+    const std::array<int, 3> now { code ((joystickX_->get() + 1.0f) * 0.5f), code ((joystickY_->get() + 1.0f) * 0.5f),
+                                   code (value_->get()) };
+    const int channels[3] { M::AdcPitch, M::AdcModulation, M::AdcValue };
+    for (size_t i = 0; i < 3; ++i)
+        if (now[i] != lastAdc_[i])
+        {
+            machine_->setAdc (channels[i], std::uint8_t (now[i]));
+            lastAdc_[i] = now[i];
+        }
 }
 
 // --- display snapshot -----------------------------------------------------------
@@ -334,20 +409,16 @@ void Z1Processor::renderInternal (int n)
         float* out[z1::sound::Mde::kOutputs] { buses_[0].data(), buses_[1].data(), buses_[2].data(), buses_[3].data() };
         machine_->render (k, out);
 
-        // Outputs 1/L and 2/R of the effects processor; outputs 3 and 4 reach them through
-        // the output 3/4 pans of the program (separate outputs: phase 8).
-        const int room = std::min (k, int (fifo2_[0].size()) - fifoCount_);
-        for (int i = 0; i < room; ++i)
-        {
-            fifo2_[0][size_t (fifoCount_ + i)] = out[0][i] * kOutputGain;
-            fifo2_[1][size_t (fifoCount_ + i)] = out[1][i] * kOutputGain;
-        }
+        const int room = std::min (k, int (fifo_[0].size()) - fifoCount_);
+        for (size_t o = 0; o < fifo_.size(); ++o)
+            for (int i = 0; i < room; ++i)
+                fifo_[o][size_t (fifoCount_ + i)] = out[o][i] * kOutputGain;
         fifoCount_ += room;
         n -= k;
     }
 }
 
-void Z1Processor::renderHost (float* left, float* right, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi)
+void Z1Processor::renderHost (float* const* outs, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi)
 {
     // Sound chip samples needed by the resampler for `n` output samples (with margin).
     const int needed = int (std::ceil (n * ratio_)) + 4;
@@ -368,10 +439,12 @@ void Z1Processor::renderHost (float* left, float* right, int n, int hostOffset, 
     midiOutSample_ = hostOffset;
     renderInternal (toRender - done);
 
-    const int used = resamplers_[0].process (ratio_, fifo2_[0].data(), left, n);
-    resamplers_[1].process (ratio_, fifo2_[1].data(), right, n);
+    // All four resamplers always run (in step), outputs 3/4 into a scratch buffer when off.
+    int used = 0;
+    for (size_t o = 0; o < fifo_.size(); ++o)
+        used = resamplers_[o].process (ratio_, fifo_[o].data(), outs[o] != nullptr ? outs[o] : scratch_.data(), n);
     const int keep = std::max (0, fifoCount_ - used);
-    for (auto& f : fifo2_) std::memmove (f.data(), f.data() + used, size_t (keep) * sizeof (float));
+    for (auto& f : fifo_) std::memmove (f.data(), f.data() + used, size_t (keep) * sizeof (float));
     fifoCount_ = keep;
 }
 
@@ -390,15 +463,26 @@ void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     juce::MidiBuffer out;
     midiOutTarget_ = &out;
     applyCommands();
+    applyControlParameters();
+    runSelectionScript();
 
+    // Outputs 1/2 on the main bus, 3/4 on the auxiliary bus when the host enabled it.
     const int total = buffer.getNumSamples();
-    auto* left = buffer.getWritePointer (0);
-    auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    auto main = getBusBuffer (buffer, false, 0);
+    float* channels[4] { main.getWritePointer (0), main.getNumChannels() > 1 ? main.getWritePointer (1) : nullptr,
+                         nullptr, nullptr };
+    if (getBusCount (false) > 1 && getBus (false, 1)->isEnabled())
+    {
+        auto aux = getBusBuffer (buffer, false, 1);
+        for (int c = 0; c < std::min (2, aux.getNumChannels()); ++c) channels[2 + c] = aux.getWritePointer (c);
+    }
     for (int pos = 0; pos < total; pos += kMaxSlice)
     {
         const int n = std::min (kMaxSlice, total - pos);
         const int end = pos + n >= total ? std::numeric_limits<int>::max() : pos + n;   // late events go in the last slice
-        renderHost (left + pos, right != nullptr ? right + pos : left + pos, n, pos, end, midi);
+        float* outs[4];
+        for (int c = 0; c < 4; ++c) outs[c] = channels[c] != nullptr ? channels[c] + pos : nullptr;
+        renderHost (outs, n, pos, end, midi);
     }
 
     midiOutTarget_ = nullptr;
@@ -486,6 +570,7 @@ void Z1Processor::startFactoryReset (std::vector<std::uint8_t> data, bool automa
             {
                 machine_->ram() = scratch.ram();
                 machine_->reset();
+                scriptSize_ = scriptPos_ = 0;
                 lastLcdRevision_ = ~0u;
             }
         }
@@ -501,6 +586,7 @@ void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree state ("Z1State");
     state.setProperty ("version", 2, nullptr);
     state.setProperty ("master", masterVolume_->get(), nullptr);
+    state.setProperty ("value", value_->get(), nullptr);
     state.setProperty ("windowScale", editorScale, nullptr);
     if (cardFile_ != juce::File()) state.setProperty ("card", cardFile_.getFullPathName(), nullptr);
     {
@@ -522,6 +608,7 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
         return;
 
     if (state.hasProperty ("master")) *masterVolume_ = float (state.getProperty ("master"));
+    if (state.hasProperty ("value")) *value_ = float (state.getProperty ("value"));
     if (state.hasProperty ("windowScale")) editorScale = juce::jlimit (0.5f, 2.0f, float (state.getProperty ("windowScale")));
 
     juce::MemoryBlock ram;
@@ -537,6 +624,7 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
             {
                 machine_->ram() = restored;
                 machine_->reset();     // power cycle with the restored battery RAM
+                scheduleSelection (restored);
                 lastLcdRevision_ = ~0u;
             }
             else

@@ -73,6 +73,18 @@ Panel switch names for `--press`: `int card combi edit-combi prog edit-prog seq 
 
 In the plugin, the **SYSTEM** key (top left) opens a menu: ROM folder, factory reset, card, window size. The on-screen keyboard covers 3 octaves; shift it with the OCTAVE keys. Velocity depends on where the key is hit (front = loud). Dragging down on a held key, or pressing harder on a Force Touch trackpad, gives aftertouch. **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
 
+**Outputs and automation.** The main output carries outputs 1/2 (L/R). The four analog outputs pass through a 16-bit DAC and a 24 dB/oct low-pass filter. Outputs 3 and 4 are available on a second stereo bus, **Out 3/4**, which is off by default; enable it in the host. They also reach 1/2 through the program's output 3/4 pans. The host can automate four parameters: **Master Volume**, **Joystick X (Pitch)**, **Joystick Y (Mod)** and **Value Slider**. The panel controls write to them, and they follow the automation. The latency reported to the host is 3.2 ms (resampler).
+
+**State.** A project saves the whole battery-backed memory (programs, combinations, sequences, global data), the master volume, the VALUE position and the path of the inserted card. On reload, the instrument restarts with this memory. It then selects the program or combination it was on again, by pressing the panel keys once the boot is done (about 3 s). The firmware alone would boot on 00.
+
+`z1-bench` checks the plugin without a host, using the ROMs and `M1preld.syx` of the support folder. It reports the CPU cost of `processBlock` at 44.1 kHz and runs a state round trip (also run by `ctest`, label `slow`, skipped without ROMs):
+
+```sh
+build/tools/z1-bench/z1-bench
+```
+
+`render --outputs` writes the four analog outputs, and `render --buses` writes the dry buses A-D.
+
 `analyze` and `xref` read symbols from `doc/re/symbols.txt` when present (`--symbols FILE` to override).
 
 ## Licence

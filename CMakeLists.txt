@@ -82,6 +82,7 @@ target_link_libraries(Z1
 if(Z1_BUILD_CLI)
     add_subdirectory(tools/z1-cli)
     add_subdirectory(tools/z1-snapshot)
+    add_subdirectory(tools/z1-bench)
 endif()
 
 if(Z1_BUILD_TESTS)

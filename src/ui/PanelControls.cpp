@@ -241,9 +241,23 @@ void Joystick::moveTo (juce::Point<float> p)
     if (onMove) onMove (pos_.x, -pos_.y);
 }
 
+void Joystick::setPosition (float x, float y)
+{
+    if (active_) return;
+    const juce::Point<float> p (juce::jlimit (-1.0f, 1.0f, x), juce::jlimit (-1.0f, 1.0f, -y));
+    if (p == pos_) return;
+    pos_ = p;
+    repaint();
+}
+
 void Joystick::mouseDown (const juce::MouseEvent& e)
 {
     stopTimer();
+    if (! active_)
+    {
+        active_ = true;
+        if (onGestureStart) onGestureStart();
+    }
     mouseDrag (e);
 }
 
@@ -261,8 +275,14 @@ void Joystick::mouseUp (const juce::MouseEvent&)
 void Joystick::timerCallback()
 {
     auto p = pos_ * 0.55f;
-    if (std::abs (p.x) < 0.01f && std::abs (p.y) < 0.01f) { p = {}; stopTimer(); }
+    const bool done = std::abs (p.x) < 0.01f && std::abs (p.y) < 0.01f;
+    if (done) { p = {}; stopTimer(); }
     moveTo (p);
+    if (done && active_)
+    {
+        active_ = false;
+        if (onGestureEnd) onGestureEnd();
+    }
 }
 
 // ===========================================================================
