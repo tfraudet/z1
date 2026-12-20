@@ -10,6 +10,7 @@
 //   z1-cli factory-reset --roms DIR SYX --ram-out FILE    load factory data through the panel
 //   z1-cli analyze  --roms DIR [options] [--out FILE]     recursive listing with symbols
 //   z1-cli xref     --roms DIR [options] TARGET...        who calls / reads / writes TARGET
+//   z1-cli render   --roms DIR [options] --out FILE.wav   audio through the sound chip model
 //
 // Run options (T = time in seconds since power-on, DUR in seconds, default 0.1):
 //   --seconds S | --clocks N   duration (default 10 s)
@@ -32,6 +33,7 @@
 #include "cpu/V30Disasm.h"
 #include "machine/FactoryReset.h"
 #include "machine/Panel.h"
+#include "rom/PcmRom.h"
 #include "rom/RomSet.h"
 #include "rom/Sha1.h"
 
@@ -55,12 +57,13 @@ namespace {
 
 void usage()
 {
-    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|soundlog|curves|factory-reset|analyze|xref> --roms DIR [options]\n"
+    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|soundlog|curves|render|factory-reset|analyze|xref> --roms DIR [options]\n"
                "  dump FILE | disasm SEG:OFF [COUNT] | factory-reset SYX | xref TARGET...\n"
                "options: --seconds S --clocks N --press NAME@T[+D] --switch CODE@T[+D] --note N[:V]@T[+D]\n"
                "         --midi HEX@T --syx FILE@T --adc CH=VAL --ram-in FILE --ram-out FILE --lcd --lcd-changes\n"
                "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE\n"
-               "soundlog/curves: --from T --voice N --summary --env-hold S --svg FILE (curves: --out FILE.csv)");
+               "soundlog/curves: --from T --voice N --summary --env-hold S --svg FILE (curves: --out FILE.csv)\n"
+               "render: --out FILE.wav [--from T] [--buses]   (needs the PCM ROMs ic36-ic43 and ic20, ic26 or ic30)");
 }
 
 constexpr double kClock = machine::M1Machine::kCpuClock;
@@ -87,6 +90,7 @@ struct Options
     bool summary = false;          // soundlog: per-register summary instead of the write list
     int voice = -1;                // soundlog: only this voice
     double envelopeHold = -1.0;    // soundlog: VDF2 voice-active flag stays 1 for this long (s) after a key-off write; <0 = always 0
+    bool buses = false;            // render: write the four buses instead of the stereo mix
 };
 
 /// Splits "X@T+D" into X, T and D. Returns false if '@' is missing.
@@ -121,6 +125,7 @@ bool parseArgs (int argc, char** argv, Options& o)
         else if (a == "--from" && (v = next()))      o.logFrom = std::atof (v);
         else if (a == "--voice" && (v = next()))     o.voice = std::atoi (v);
         else if (a == "--summary")                   o.summary = true;
+        else if (a == "--buses")                     o.buses = true;
         else if (a == "--svg" && (v = next()))       o.svgPath = v;
         else if (a == "--env-hold" && (v = next()))  o.envelopeHold = std::atof (v);
         else if (a == "--lcd")                       o.lcd = true;
@@ -512,6 +517,87 @@ int cmdSoundLog (const FirmwareImage& fw, const Options& o)
 //   cutoff (VDF2.cutoff target, 0-1FFF, about 852 units per octave, H31),
 //   amp    (VDF2.amp target, linear 0-1FFF, in dB re 1FFF).
 // Writes a CSV (--out FILE.csv) and/or an SVG chart (--svg FILE.svg).
+/// Writes 32-bit float WAV data (interleaved channels).
+bool writeWav (const std::string& path, const std::vector<float>& interleaved, int channels, int rate)
+{
+    std::FILE* f = std::fopen (path.c_str(), "wb");
+    if (! f) return false;
+    const auto put32 = [f] (std::uint32_t v) { std::uint8_t b[4] { std::uint8_t (v), std::uint8_t (v >> 8), std::uint8_t (v >> 16), std::uint8_t (v >> 24) }; std::fwrite (b, 1, 4, f); };
+    const auto put16 = [f] (std::uint16_t v) { std::uint8_t b[2] { std::uint8_t (v), std::uint8_t (v >> 8) }; std::fwrite (b, 1, 2, f); };
+    const auto bytes = std::uint32_t (interleaved.size() * 4);
+    std::fwrite ("RIFF", 1, 4, f); put32 (36 + bytes); std::fwrite ("WAVEfmt ", 1, 8, f);
+    put32 (16); put16 (3); put16 (std::uint16_t (channels)); put32 (std::uint32_t (rate));
+    put32 (std::uint32_t (rate * channels * 4)); put16 (std::uint16_t (channels * 4)); put16 (32);
+    std::fwrite ("data", 1, 4, f); put32 (bytes);
+    std::fwrite (interleaved.data(), 4, interleaved.size(), f);
+    std::fclose (f);
+    return true;
+}
+
+/// Renders the scenario through the sound chip model (needs the PCM ROMs) into a WAV file:
+/// stereo mix, or the four buses A, B, C, D with --buses.
+int cmdRender (const FirmwareImage& fw, const Options& o)
+{
+    if (o.outPath.empty()) { std::fprintf (stderr, "error: render needs --out FILE.wav\n"); return 2; }
+
+    std::string error;
+    auto pcm = PcmRom::load (o.romDir, error);
+    if (! pcm.isValid()) pcm = PcmRom::load (o.romDir + "/korgm1p1", error);
+    if (! pcm.isValid()) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
+
+    TraceMachine m (fw);
+    m.instrument = false;
+    auto& mm = m.machine();
+    mm.setSoundRoms (&pcm);
+
+    using sound::SoundChips;
+    const auto from = std::uint64_t (std::max (0.0, o.logFrom) * SoundChips::kSampleRate);
+    std::uint64_t produced = 0;
+    std::array<std::vector<float>, SoundChips::kBuses> buses;
+    std::array<float, 256> chunk[SoundChips::kBuses] {};
+    m.runner = [&] (std::uint64_t clocks)
+    {
+        auto n = std::max<std::uint64_t> (1, (clocks + SoundChips::kClocksPerSample - 1) / SoundChips::kClocksPerSample);
+        while (n > 0)
+        {
+            const int k = int (std::min<std::uint64_t> (n, chunk[0].size()));
+            float* out[SoundChips::kBuses] { chunk[0].data(), chunk[1].data(), chunk[2].data(), chunk[3].data() };
+            mm.render (k, out);
+            for (int i = 0; i < k; ++i, ++produced)
+                if (produced >= from)
+                    for (int b = 0; b < SoundChips::kBuses; ++b) buses[size_t (b)].push_back (chunk[b][size_t (i)]);
+            n -= std::uint64_t (k);
+        }
+    };
+    if (! runMachine (o, m)) return 1;
+
+    const auto frames = buses[0].size();
+    const int channels = o.buses ? SoundChips::kBuses : 2;
+    std::vector<float> data (frames * size_t (channels));
+    if (o.buses)
+    {
+        for (size_t i = 0; i < frames; ++i)
+            for (int b = 0; b < SoundChips::kBuses; ++b) data[i * 4 + size_t (b)] = buses[size_t (b)][i];
+    }
+    else
+    {
+        std::vector<float> l (frames), r (frames);
+        const float* in[SoundChips::kBuses] { buses[0].data(), buses[1].data(), buses[2].data(), buses[3].data() };
+        SoundChips::mixStereo (in, l.data(), r.data(), int (frames));
+        for (size_t i = 0; i < frames; ++i) { data[i * 2] = l[i]; data[i * 2 + 1] = r[i]; }
+    }
+
+    float peak = 0;
+    double sum = 0;
+    for (float x : data) { peak = std::max (peak, std::fabs (x)); sum += double (x) * x; }
+    const double rms = data.empty() ? 0.0 : std::sqrt (sum / double (data.size()));
+    if (! writeWav (o.outPath, data, channels, SoundChips::kSampleRate))
+    { std::fprintf (stderr, "error: cannot write %s\n", o.outPath.c_str()); return 1; }
+    std::printf ("%s: %zu frames at %d Hz, %d channels, peak %.1f dBFS, rms %.1f dBFS\n", o.outPath.c_str(), frames,
+                 SoundChips::kSampleRate, channels, 20 * std::log10 (std::max (peak, 1e-9f)), 20 * std::log10 (std::max (rms, 1e-9)));
+    return 0;
+}
+
 int cmdCurves (const FirmwareImage& fw, const Options& o)
 {
     std::vector<SoundWrite> log;
@@ -793,6 +879,7 @@ int main (int argc, char** argv)
     if (o.command == "factory-reset") return cmdFactoryReset (fw, o);
     if (o.command == "soundlog") return cmdSoundLog (fw, o);
     if (o.command == "curves")   return cmdCurves (fw, o);
+    if (o.command == "render")   return cmdRender (fw, o);
     if (o.command == "analyze") return cmdAnalyze (fw, o);
     if (o.command == "xref")    return cmdXref (fw, o);
     usage();

@@ -103,6 +103,7 @@ void TraceMachine::run (std::uint64_t clocks)
         if (! schedule_.empty()) until = std::min (until, std::max (schedule_.begin()->first, m_.clock() + 1));
 
         if (needProbe) runInstrumented (until);
+        else if (runner) runner (until - m_.clock());
         else m_.run (std::int64_t (until - m_.clock()));
 
         if (onSlice) onSlice (*this);

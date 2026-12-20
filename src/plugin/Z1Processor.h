@@ -5,6 +5,7 @@
 
 #include "machine/M1Machine.h"
 #include "ui/DisplayState.h"
+#include "rom/PcmRom.h"
 #include "rom/RomSet.h"
 
 #include <array>
@@ -51,6 +52,7 @@ public:
     juce::File getRomDirectory() const { return romDirectory_; }
     void setRomDirectory (const juce::File& dir);
     bool isFirmwareLoaded() const noexcept { return firmware_ != nullptr; }
+    bool isPcmLoaded() const noexcept { return pcm_ != nullptr; }
     juce::String getRomStatus() const { return romStatus_; }
 
     // --- front panel (any thread, lock-free) ---
@@ -90,7 +92,11 @@ private:
     void push (const Command& c);
     void applyCommands();
     void publishDisplay();
-    void runMachine (double samples);
+    /// Renders `n` host samples into `left`/`right`, feeding the MIDI events of `midi`
+    /// whose positions are in [hostOffset, hostEnd) at their emulated time.
+    void renderHost (float* left, float* right, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi);
+    /// Runs the machine for `n` sound chip samples, appending the stereo mix to the FIFO.
+    void renderInternal (int n);
     void midiOutByte (std::uint8_t b);
 
     juce::File romDirectory_;
@@ -98,12 +104,21 @@ private:
     juce::AudioParameterFloat* masterVolume_ = nullptr;
     float lastGain_ = 1.0f;
     std::unique_ptr<z1::FirmwareImage> firmware_;
+    std::unique_ptr<z1::PcmRom> pcm_;
     juce::String romStatus_;
 
     std::unique_ptr<z1::machine::M1Machine> machine_;
     juce::SpinLock machineLock_;
     double sampleRate_ = 44100.0;
-    double clockRemainder_ = 0.0;
+
+    // Sound chips (31.25 kHz) -> host rate. Sized in prepareToPlay; the host block is
+    // processed in slices of at most kMaxSlice samples so that nothing allocates.
+    static constexpr int kMaxSlice = 1024;
+    double ratio_ = 1.0;                                // sound chip samples per host sample
+    std::array<std::vector<float>, z1::sound::SoundChips::kBuses> buses_;
+    std::array<std::vector<float>, 2> fifo2_;           // stereo mix waiting for the resampler
+    int fifoCount_ = 0;
+    std::array<juce::WindowedSincInterpolator, 2> resamplers_;
 
     // UI -> audio thread commands
     juce::AbstractFifo fifo_ { 512 };

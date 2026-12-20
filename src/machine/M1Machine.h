@@ -7,7 +7,9 @@
 
 #include "Hd44780.h"
 #include "cpu/V50.h"
+#include "rom/PcmRom.h"
 #include "rom/RomSet.h"
+#include "sound/SoundChips.h"
 
 #include <array>
 #include <cstdint>
@@ -118,10 +120,20 @@ public:
     /// Byte written at port 1000 + 2i (i = 0-0x1FF).
     const std::array<std::uint8_t, 0x200>& tgRegisters() const noexcept { return tg_; }
     std::function<void (std::uint16_t port, std::uint8_t value)> onSoundWrite;
-    /// Overrides the value read from the sound chips (tools and tests). When not set:
-    /// TG 1200+2v returns the voice's key-on latch (bit 0 = 1: "sample still playing",
-    /// see H30); every other sound port reads 0 (never busy).
+    /// Overrides the value read from the sound chips (tools and tests). When not set the
+    /// sound chip model answers: TG 1200+2v bit 0 = "sample still playing" (H30), every
+    /// other sound port reads 0 (never busy). Without render() the generators do not
+    /// move, so the status is the key-on latch.
     std::function<std::uint8_t (std::uint16_t port)> onSoundRead;
+
+    /// The sound chip model (TG, VDF1/2, pan). Its ROMs are set with setSoundRoms().
+    sound::SoundChips& sound() noexcept { return sound_; }
+    /// Wave ROM and DSP mask ROM; `pcm` must outlive the machine (nullptr = silent).
+    void setSoundRoms (const PcmRom* pcm);
+    /// Runs the machine for `samples` sound chip samples (31.25 kHz, 256 CPU clocks each),
+    /// interleaving the CPU and the sound chips, and writes the buses A, B, C, D into
+    /// buses[0..3].
+    void render (int samples, float* const* buses);
 
     cpu::V50& v50() noexcept { return v50_; }
     void setProbe (Probe* p) noexcept { probe_ = p; }
@@ -160,6 +172,8 @@ private:
     std::array<std::uint8_t, 0x180> vdf_ {};
     std::array<std::uint8_t, 0x200> tg_ {};
     std::array<std::uint8_t, 8> mde_ {};
+    sound::SoundChips sound_;
+    std::int64_t clockDebt_ = 0;
 
     std::function<void (std::uint8_t)> midiOut_;
     Probe* probe_ = nullptr;
