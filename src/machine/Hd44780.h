@@ -26,10 +26,18 @@ public:
     bool cursorOn() const noexcept { return cursorOn_; }
     bool blinkOn() const noexcept { return blinkOn_; }
     int cursorAddress() const noexcept { return ac_; }
+    /// Visible position of the cursor (row, column), or false if it is in CGRAM or off-screen.
+    bool cursorPosition (int& row, int& column) const noexcept
+    {
+        if (acInCgram_ || (ac_ & 0x3F) >= 40) return false;
+        row = (ac_ & 0x40) ? 1 : 0;
+        column = ((ac_ & 0x3F) - shift_ + 40) % 40;
+        return true;
+    }
 
     /// Character code shown at (row, column), after display shift.
     std::uint8_t charAt (int row, int column) const noexcept;
-    /// 5x8 user-defined glyph rows (CGRAM), char 0-7.
+    /// 5x8 user-defined glyph rows (CGRAM), char 0-7 (codes 08-0F mirror 00-07).
     const std::array<std::uint8_t, 64>& cgram() const noexcept { return cgram_; }
 
     /// Text of a row, with non-ASCII codes replaced (CGRAM -> '#', others -> '?').

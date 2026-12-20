@@ -67,7 +67,8 @@ public:
     static constexpr int kSwitchRows = 6;
 
     /// ADC channels (see doc/re/io-map.md).
-    enum AdcChannel { AdcPitch = 0, AdcModulation = 1, AdcAftertouch = 2, AdcBattery = 6, AdcCount = 8 };
+    enum AdcChannel { AdcPitch = 0, AdcModulation = 1, AdcAftertouch = 2, AdcPedal1 = 3, AdcPedal2 = 4,
+                      AdcValue = 5, AdcBattery = 6, AdcCount = 8 };
 
     explicit M1Machine (const FirmwareImage& firmware);
 

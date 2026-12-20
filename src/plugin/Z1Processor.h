@@ -4,20 +4,12 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "machine/M1Machine.h"
+#include "ui/DisplayState.h"
 #include "rom/RomSet.h"
 
 #include <array>
 #include <atomic>
 #include <memory>
-
-/// Snapshot of the front panel outputs, published by the audio thread.
-struct Z1DisplayState
-{
-    std::array<std::uint8_t, 80> chars {};       ///< 2 rows x 40 character codes
-    std::array<std::uint8_t, 64> cgram {};       ///< user glyphs 0-7, 8 rows of 5 bits
-    std::uint16_t leds = 0;
-    bool displayOn = false;
-};
 
 class Z1Processor final : public juce::AudioProcessor
 {
@@ -65,6 +57,19 @@ public:
     /// Latest display snapshot. Returns false if nothing changed since `sequence`.
     bool readDisplay (Z1DisplayState& out, std::uint32_t& sequence) const;
 
+    // --- card slot (message thread) ---
+    /// Inserts a 32 KiB RAM card image (created empty if the file does not exist).
+    bool insertCard (const juce::File& file, juce::String& error);
+    /// Ejects the card and writes its content back to its file.
+    void ejectCard();
+    bool hasCard() const { return cardFile_ != juce::File(); }
+    juce::File getCardFile() const { return cardFile_; }
+
+    juce::AudioParameterFloat& masterVolume() noexcept { return *masterVolume_; }
+
+    /// Editor window scale (saved with the state).
+    float editorScale = 0.9f;
+
     /// Clears the memory and reloads the factory data from an ALL DATA SysEx file
     /// (runs in the background; `done` is called on the message thread).
     void factoryReset (const juce::File& syx, std::function<void (juce::String error)> done);
@@ -85,6 +90,9 @@ private:
     void midiOutByte (std::uint8_t b);
 
     juce::File romDirectory_;
+    juce::File cardFile_;
+    juce::AudioParameterFloat* masterVolume_ = nullptr;
+    float lastGain_ = 1.0f;
     std::unique_ptr<z1::FirmwareImage> firmware_;
     juce::String romStatus_;
 

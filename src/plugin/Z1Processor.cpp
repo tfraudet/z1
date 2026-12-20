@@ -16,6 +16,8 @@ Z1Processor::Z1Processor()
     else
         romDirectory_ = defaultRomDirectory();
 
+    addParameter (masterVolume_ = new juce::AudioParameterFloat (juce::ParameterID { "master", 1 }, "Master Volume",
+                                                                  juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f));
     midiOutMessage_.reserve (4096);
     loadRoms();
 }
@@ -23,6 +25,7 @@ Z1Processor::Z1Processor()
 Z1Processor::~Z1Processor()
 {
     pool_.removeAllJobs (true, 10000);
+    if (hasCard()) ejectCard();
 }
 
 juce::File Z1Processor::defaultRomDirectory()
@@ -152,6 +155,12 @@ void Z1Processor::publishDisplay()
     d.cgram = lcd.cgram();
     d.leds = machine_->leds();
     d.displayOn = lcd.displayOn();
+    d.cursorOn = lcd.cursorOn();
+    d.blinkOn = lcd.blinkOn();
+    int row = -1, column = -1;
+    if (! lcd.cursorPosition (row, column)) row = column = -1;
+    d.cursorRow = std::int8_t (row);
+    d.cursorColumn = std::int8_t (column);
     displayIndex_.store (next, std::memory_order_release);
     displaySequence_.fetch_add (1, std::memory_order_release);
 }
@@ -161,6 +170,8 @@ bool Z1Processor::readDisplay (Z1DisplayState& out, std::uint32_t& sequence) con
     const auto seq = displaySequence_.load (std::memory_order_acquire);
     if (seq == sequence) return false;
     out = display_[size_t (displayIndex_.load (std::memory_order_acquire))];
+    // The audio thread may have published twice while we were copying: retry on the next tick.
+    if (displaySequence_.load (std::memory_order_acquire) - seq > 1) return false;
     sequence = seq;
     return true;
 }
@@ -244,12 +255,57 @@ void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     midiOutTarget_ = nullptr;
     midi.swapWith (out);
     publishDisplay();
-    // Phase 3: the sound chips are not emulated yet (phase 5/6), the output stays silent.
+
+    // The sound chips are not emulated yet (phases 5/6): the output stays silent.
+    // MASTER VOLUME is an analog control after the DAC: a smoothed gain with a cubic taper.
+    const float v = masterVolume_->get();
+    const float gain = v * v * v;
+    buffer.applyGainRamp (0, buffer.getNumSamples(), lastGain_, gain);
+    lastGain_ = gain;
 }
 
 juce::AudioProcessorEditor* Z1Processor::createEditor()
 {
     return new Z1Editor (*this);
+}
+
+// --- card slot ---------------------------------------------------------------------------
+bool Z1Processor::insertCard (const juce::File& file, juce::String& error)
+{
+    std::vector<std::uint8_t> image (z1::machine::M1Machine::kCardSize, 0xFF);
+    if (file.existsAsFile())
+    {
+        juce::MemoryBlock data;
+        if (! file.loadFileAsData (data) || data.getSize() > image.size())
+        {
+            error = "Not a 32 KB card image: " + file.getFileName();
+            return false;
+        }
+        std::memcpy (image.data(), data.getData(), data.getSize());
+    }
+    if (cardFile_ != juce::File()) ejectCard();
+
+    const juce::SpinLock::ScopedLockType lock (machineLock_);
+    if (! machine_) { error = "No firmware loaded"; return false; }
+    machine_->insertCard (std::move (image), true);
+    cardFile_ = file;
+    return true;
+}
+
+void Z1Processor::ejectCard()
+{
+    std::vector<std::uint8_t> image;
+    {
+        const juce::SpinLock::ScopedLockType lock (machineLock_);
+        if (machine_ && machine_->cardInserted())
+        {
+            image = machine_->card();
+            machine_->removeCard();
+        }
+    }
+    if (! image.empty() && cardFile_ != juce::File())
+        cardFile_.replaceWithData (image.data(), image.size());
+    cardFile_ = juce::File();
 }
 
 // --- factory reset ------------------------------------------------------------------------
@@ -288,6 +344,9 @@ void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree state ("Z1State");
     state.setProperty ("version", 2, nullptr);
     state.setProperty ("romDirectory", romDirectory_.getFullPathName(), nullptr);
+    state.setProperty ("master", masterVolume_->get(), nullptr);
+    state.setProperty ("editorScale", editorScale, nullptr);
+    if (cardFile_ != juce::File()) state.setProperty ("card", cardFile_.getFullPathName(), nullptr);
     {
         const juce::SpinLock::ScopedLockType lock (machineLock_);
         if (machine_)
@@ -310,6 +369,9 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
     if (dir.isNotEmpty() && juce::File (dir) != romDirectory_)
         setRomDirectory (juce::File (dir));
 
+    if (state.hasProperty ("master")) *masterVolume_ = float (state.getProperty ("master"));
+    if (state.hasProperty ("editorScale")) editorScale = juce::jlimit (0.5f, 2.0f, float (state.getProperty ("editorScale")));
+
     juce::MemoryBlock ram;
     if (ram.fromBase64Encoding (state.getProperty ("ram").toString())
         && ram.getSize() == z1::machine::M1Machine::kRamSize)
@@ -321,6 +383,12 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
             machine_->reset();     // power cycle with the restored battery RAM
             lastLcdRevision_ = ~0u;
         }
+    }
+
+    if (const juce::String card = state.getProperty ("card").toString(); card.isNotEmpty())
+    {
+        juce::String error;
+        insertCard (juce::File (card), error);
     }
 }
 

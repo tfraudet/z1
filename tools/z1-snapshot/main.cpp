@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: MIT
+//
+// z1-snapshot: renders the Z1 panel off-screen to PNG files, with the LCD and
+// LEDs of a headless machine run. Used to check the UI at 100 % and 200 %.
+//
+//   z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... OUT_PREFIX
+//   z1-snapshot --self-test      clicks every control and checks the commands sent
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "machine/M1Machine.h"
+#include "machine/Panel.h"
+#include "rom/RomSet.h"
+#include "ui/PanelView.h"
+
+#include <cstdio>
+#include <map>
+#include <set>
+
+namespace {
+
+/// Sends a synthetic press/drag/release to `c` at local positions (panel coordinates are unscaled).
+void click (juce::Component& c, juce::Point<float> down, juce::Point<float> drag, bool release = true)
+{
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto now = juce::Time::getCurrentTime();
+    auto ev = [&] (juce::Point<float> p, juce::ModifierKeys mods)
+    {
+        return juce::MouseEvent (source, p, mods, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                 &c, &c, now, down, now, 1, false);
+    };
+    const auto left = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+    c.mouseDown (ev (down, left));
+    if (drag != down) c.mouseDrag (ev (drag, left));
+    if (release) c.mouseUp (ev (drag, {}));
+}
+
+/// Clicks every control of the panel and checks the resulting machine commands.
+int selfTest()
+{
+    z1::ui::PanelView panel;
+    std::vector<std::pair<int, bool>> switches;
+    std::vector<std::pair<int, int>> notes, adc;
+    std::vector<float> master;
+    panel.onSwitch = [&] (int code, bool d) { switches.push_back ({ code, d }); };
+    panel.onNote = [&] (int n, int v) { notes.push_back ({ n, v }); };
+    panel.onAdc = [&] (int ch, int v) { adc.push_back ({ ch, v }); };
+    panel.onMasterVolume = [&] (float v) { master.push_back (v); };
+
+    int failures = 0;
+    auto check = [&] (bool ok, const char* what) { std::printf ("%s %s\n", ok ? "  ok  " : "  FAIL", what); failures += ok ? 0 : 1; };
+
+    // Every switch of the machine is reachable by a press/release.
+    std::set<int> pressed;
+    for (auto* child : panel.getChildren())
+        if (dynamic_cast<z1::ui::RoundKey*> (child) || dynamic_cast<z1::ui::FlatKey*> (child))
+        {
+            switches.clear();
+            const auto centre = child->getLocalBounds().toFloat().getCentre().translated (float (child->getWidth()) * 0.2f, 0.0f);
+            click (*child, centre, centre);
+            if (switches.size() == 2 && switches[0].second && ! switches[1].second && switches[0].first == switches[1].first)
+                pressed.insert (switches[0].first);
+        }
+    bool all = true;
+    for (const auto& sw : z1::machine::kPanelSwitches) all = all && pressed.count (sw.code) == 1;
+    check (all && pressed.size() == std::size (z1::machine::kPanelSwitches), "34 panel switches send press + release");
+
+    // Keyboard: back of a key is soft, front is loud; release sends note off; glissando.
+    z1::ui::KeyboardView* kb = nullptr;
+    z1::ui::Joystick* joy = nullptr;
+    std::vector<z1::ui::Fader*> faders;
+    for (auto* child : panel.getChildren())
+    {
+        if (auto* k = dynamic_cast<z1::ui::KeyboardView*> (child)) kb = k;
+        if (auto* j = dynamic_cast<z1::ui::Joystick*> (child)) joy = j;
+        if (auto* f = dynamic_cast<z1::ui::Fader*> (child)) faders.push_back (f);
+    }
+    const float whiteW = float (kb->getWidth()) / 22.0f, h = float (kb->getHeight());
+    notes.clear();
+    click (*kb, { whiteW * 0.5f, h * 0.95f }, { whiteW * 0.5f, h * 0.95f });
+    click (*kb, { whiteW * 0.5f, h * 0.70f }, { whiteW * 0.5f, h * 0.70f });
+    check (notes.size() == 4 && notes[0].first == 48 && notes[1] == std::make_pair (48, 0) && notes[0].second > notes[2].second,
+           "keyboard: C3, velocity from the hit position, note off");
+    notes.clear();
+    click (*kb, { whiteW * 0.5f, h * 0.9f }, { whiteW * 1.5f, h * 0.9f });
+    check (notes.size() == 4 && notes[2].first == 50 && notes[3] == std::make_pair (50, 0), "keyboard: glissando C3 -> D3");
+    adc.clear();
+    click (*kb, { whiteW * 0.5f, h * 0.6f }, { whiteW * 0.5f, h * 0.9f });
+    check (! adc.empty() && adc.front().first == 2 && adc.front().second > 0 && adc.back() == std::make_pair (2, 0),
+           "keyboard: dragging down on a held key sends aftertouch, reset on release");
+
+    // Joystick: right = pitch up (ch0 FF), up = ch1 FF.
+    adc.clear();
+    const auto jc = joy->getLocalBounds().toFloat().getCentre();
+    click (*joy, jc, jc.translated (200.0f, -200.0f), false);
+    bool right = false, up = false;
+    for (auto [ch, v] : adc) { right |= ch == 0 && v == 255; up |= ch == 1 && v == 255; }
+    check (right && up, "joystick: right/up reach full scale on ADC 0/1");
+
+    // Faders: MASTER VOLUME (parameter) and VALUE (ADC 5).
+    std::sort (faders.begin(), faders.end(), [] (auto* a, auto* b) { return a->getX() < b->getX(); });
+    adc.clear();
+    click (*faders[1], { 13.0f, 0.0f }, { 13.0f, 0.0f });
+    check (! adc.empty() && adc.back() == std::make_pair (5, 255), "VALUE fader at the top sends ADC 5 = FF");
+    panel.setMasterVolume (0.8f);
+    click (*faders[0], { 15.0f, 200.0f }, { 15.0f, 200.0f });
+    check (! master.empty() && master.back() < 0.01f, "MASTER VOLUME fader at the bottom = 0");
+
+    // LEDs follow the machine.
+    panel.setLeds (std::uint16_t (1u << z1::machine::LedProg));
+    int lit = 0;
+    for (auto* child : panel.getChildren())
+        if (auto* k = dynamic_cast<z1::ui::RoundKey*> (child); k && k->isLedOn()) ++lit;
+    check (lit == 1, "LED bit 2 lights one key (PROG)");
+
+    std::printf ("%s\n", failures == 0 ? "self-test passed" : "self-test FAILED");
+    return failures == 0 ? 0 : 1;
+}
+
+} // namespace
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    if (argc == 2 && std::string (argv[1]) == "--self-test") return selfTest();
+
+    std::string romDir, ramFile, out;
+    double seconds = 4.0;
+    std::multimap<double, std::string> presses;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string a = argv[i];
+        auto next = [&] { return i + 1 < argc ? std::string (argv[++i]) : std::string(); };
+        if (a == "--roms") romDir = next();
+        else if (a == "--ram") ramFile = next();
+        else if (a == "--seconds") seconds = std::atof (next().c_str());
+        else if (a == "--press")
+        {
+            const auto v = next();
+            const auto at = v.find ('@');
+            presses.emplace (at == std::string::npos ? 3.0 : std::atof (v.c_str() + at + 1), v.substr (0, at));
+        }
+        else out = a;
+    }
+    if (romDir.empty() || out.empty())
+    {
+        std::puts ("usage: z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... OUT_PREFIX");
+        return 2;
+    }
+
+    std::string error;
+    auto fw = z1::FirmwareImage::load (romDir, z1::kFirmwareRev19, error);
+    if (! fw.isValid()) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
+    fw.applyBranding();
+
+    z1::machine::M1Machine m (fw);
+    if (! ramFile.empty())
+    {
+        std::vector<std::uint8_t> ram;
+        if (! z1::readFile (ramFile, ram) || ram.size() != m.ram().size()) { std::fprintf (stderr, "error: bad RAM file\n"); return 1; }
+        std::copy (ram.begin(), ram.end(), m.ram().begin());
+        m.reset();
+    }
+
+    const auto clocksAt = [] (double t) { return std::uint64_t (t * double (z1::machine::M1Machine::kCpuClock)); };
+    for (const auto& [t, name] : presses)
+    {
+        const int code = z1::machine::switchCode (name);
+        if (code < 0) { std::fprintf (stderr, "error: unknown switch %s\n", name.c_str()); return 2; }
+        if (clocksAt (t) > m.clock()) m.run (std::int64_t (clocksAt (t) - m.clock()));
+        m.setSwitch (code, true);
+        m.run (std::int64_t (clocksAt (0.06)));
+        m.setSwitch (code, false);
+    }
+    if (clocksAt (seconds) > m.clock()) m.run (std::int64_t (clocksAt (seconds) - m.clock()));
+
+    Z1DisplayState s;
+    const auto& lcd = m.lcd();
+    for (int r = 0; r < 2; ++r)
+        for (int c = 0; c < 40; ++c) s.chars[size_t (r * 40 + c)] = lcd.charAt (r, c);
+    s.cgram = lcd.cgram();
+    s.leds = m.leds();
+    s.displayOn = lcd.displayOn();
+    s.cursorOn = lcd.cursorOn();
+    s.blinkOn = lcd.blinkOn();
+    int row = -1, col = -1;
+    if (lcd.cursorPosition (row, col)) { s.cursorRow = std::int8_t (row); s.cursorColumn = std::int8_t (col); }
+
+    z1::ui::PanelView panel;
+    panel.lcd().setState (s);
+    panel.setLeds (s.leds);
+    panel.setMasterVolume (0.8f);
+
+    for (const float scale : { 1.0f, 2.0f })
+    {
+        const auto img = panel.createComponentSnapshot (panel.getLocalBounds(), true, scale);
+        const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (out + (scale > 1.5f ? "@2x.png" : ".png")));
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat png;
+        if (! stream.openedOk() || ! png.writeImageToStream (img, stream)) { std::fprintf (stderr, "error: cannot write %s\n", file.getFullPathName().toRawUTF8()); return 1; }
+        std::printf ("%s (%dx%d)\n", file.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+    }
+    return 0;
+}
