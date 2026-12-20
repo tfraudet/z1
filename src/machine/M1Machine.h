@@ -109,10 +109,19 @@ public:
     bool cardInserted() const noexcept { return ! card_.empty(); }
     const std::vector<std::uint8_t>& card() const noexcept { return card_; }
 
-    // --- sound chips (register files, modelled in phase 5) ---
-    const std::array<std::uint8_t, 0x400>& tgRegisters() const noexcept { return tg_; }
-    const std::array<std::uint8_t, 0x400>& vdfRegisters() const noexcept { return vdf_; }
+    // --- sound chips (register files; semantics in doc/re/tg-registers.md) ---
+    // Ports 0200-04FF: VDF1 (0200-02FF), pan/bus (0300-033F), VDF2 (0400-04FF):
+    //   16-bit registers written as two bytes (low at p, high at p+2), one per voice at a step of 4.
+    // Ports 1000-13FF: TG (PCM address generator): pitch, sample addresses, key-on, status.
+    /// Byte written at port 0200 + 2i (i = 0-0x17F).
+    const std::array<std::uint8_t, 0x180>& vdfRegisters() const noexcept { return vdf_; }
+    /// Byte written at port 1000 + 2i (i = 0-0x1FF).
+    const std::array<std::uint8_t, 0x200>& tgRegisters() const noexcept { return tg_; }
     std::function<void (std::uint16_t port, std::uint8_t value)> onSoundWrite;
+    /// Overrides the value read from the sound chips (tools and tests). When not set:
+    /// TG 1200+2v returns the voice's key-on latch (bit 0 = 1: "sample still playing",
+    /// see H30); every other sound port reads 0 (never busy).
+    std::function<std::uint8_t (std::uint16_t port)> onSoundRead;
 
     cpu::V50& v50() noexcept { return v50_; }
     void setProbe (Probe* p) noexcept { probe_ = p; }
@@ -148,8 +157,8 @@ private:
     bool damper_ = false;
     KeyScanner scanner_;
 
-    std::array<std::uint8_t, 0x400> tg_ {};
-    std::array<std::uint8_t, 0x400> vdf_ {};
+    std::array<std::uint8_t, 0x180> vdf_ {};
+    std::array<std::uint8_t, 0x200> tg_ {};
     std::array<std::uint8_t, 8> mde_ {};
 
     std::function<void (std::uint8_t)> midiOut_;

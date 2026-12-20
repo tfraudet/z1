@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // Machine-level tests running the real firmware (skipped without the ROMs).
+#include <array>
+#include <cmath>
+#include <cstdlib>
 #include <catch2/catch_test_macros.hpp>
 
 #include "machine/FactoryReset.h"
@@ -123,6 +126,47 @@ TEST_CASE ("Keyboard and MIDI IN both play notes", "[machine][needs-rom]")
     for (auto b : { 0x90, 0x40, 0x64 }) m.midiIn (std::uint8_t (b));
     runSeconds (m, 0.1);
     CHECK (soundWrites > 20);
+}
+
+TEST_CASE ("Sound registers: pitch is a linear increment, envelopes are refreshed while a note is held", "[machine][needs-rom]")
+{
+    auto fw = loadFirmware();
+    if (! fw) SKIP ("ROM files not present");
+
+    M1Machine m (*fw);
+    std::array<std::uint8_t, 0x2000> last {};
+    int ampWrites = 0, lastPitch = 0, lastAmpSlope = 0;
+    m.onSoundWrite = [&] (std::uint16_t port, std::uint8_t v)
+    {
+        last[port & 0x1FFF] = v;
+        if (port >= 0x440 && port < 0x480) ++ampWrites;          // VDF2 amplitude targets
+        // TG pitch: 1004+8v (low), 1006+8v (high) - linear phase increment, 0x1000 = original rate.
+        if (port >= 0x1000 && port < 0x1080 && (port & 7) == 6) lastPitch = last[port - 2] | (v << 8);
+        // VDF2 amp slope: 0400+4v (low), 0402+4v (high).
+        if (port >= 0x400 && port < 0x440 && (port & 3) == 2) lastAmpSlope = std::int16_t (last[port - 2] | (v << 8));
+    };
+    runSeconds (m, 3.0);
+
+    auto pitch = [&] { return lastPitch; };
+    m.keyboard().keyDown (60, 100);
+    runSeconds (m, 0.05);
+    const int p60 = pitch();
+    m.keyboard().keyUp (60);
+    runSeconds (m, 1.0);
+    m.keyboard().keyDown (64, 100);      // same multisound zone as 60 on Init Prog
+    runSeconds (m, 0.05);
+    const int p64 = pitch();
+    CHECK (p60 > 0);
+    CHECK (std::abs (double (p64) / double (p60) - std::pow (2.0, 4.0 / 12.0)) < 0.002);
+
+    // While the key is held, the firmware keeps the voice (TG status = key-on latch) and
+    // refreshes the amplitude every ~21 ms.
+    ampWrites = 0;
+    runSeconds (m, 0.5);
+    CHECK (ampWrites >= 2 * 20);
+    m.keyboard().keyUp (64);
+    runSeconds (m, 0.1);
+    CHECK (lastAmpSlope < 0);                                                  // release
 }
 
 TEST_CASE ("Factory reset through the panel loads the preload", "[machine][needs-rom][slow]")
