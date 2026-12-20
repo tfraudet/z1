@@ -77,6 +77,8 @@ public:
     void setIntr (bool asserted) noexcept { intr_ = asserted; }
     void raiseNmi() noexcept { nmiPending_ = true; }
     bool isHalted() const noexcept { return halted_; }
+    /// True if the last step() serviced an interrupt instead of executing an instruction.
+    bool lastStepWasInterrupt() const noexcept { return lastWasInterrupt_; }
 
     // Register access (also used by tests and debugger).
     std::uint16_t reg (int r) const noexcept { return r_[r & 7]; }
@@ -168,6 +170,7 @@ private:
     bool nmiPending_ = false;
     bool halted_ = false;
     bool inhibitIrq_ = false;          // one-instruction interrupt shadow (STI, MOV/POP sreg)
+    bool lastWasInterrupt_ = false;
 
     int cycles_ = 0;
     std::uint64_t totalCycles_ = 0;

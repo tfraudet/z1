@@ -19,6 +19,19 @@ struct DisasmLine
     bool isCall = false;
     bool isFar = false;
     std::uint16_t targetSeg = 0, targetOff = 0;
+    bool isReturn = false;      ///< ret/retf/iret
+    bool isUncondJump = false;  ///< jmp (any form): execution does not fall through
+    bool isIndirect = false;    ///< call/jmp through register or memory
+
+    // Operand information, used for cross-references.
+    bool hasAbsMem = false;     ///< memory operand with a direct 16-bit offset ([1234h])
+    std::uint16_t absOff = 0;
+    int memSeg = -1;            ///< segment of the memory operand (0 ES, 1 CS, 2 SS, 3 DS), -1 if none
+    int ioPort = -1;            ///< immediate port of IN/OUT
+    bool ioUsesDx = false;      ///< IN/OUT through DX
+    bool ioWrite = false;
+    bool loadsDxImm = false;    ///< mov dx, imm16
+    std::uint16_t imm = 0;
 };
 
 /// `read` returns the byte at a physical address. Decoding starts at cs:ip.
