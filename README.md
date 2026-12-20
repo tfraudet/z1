@@ -30,9 +30,17 @@ Copy them to `~/Library/Application Support/Z1/roms`, or pick the folder from th
 ## Command-line tool
 
 ```sh
-build/tools/z1-cli/z1-cli --roms roms/korgm1 --info
-build/tools/z1-cli/z1-cli --roms roms/korgm1 --dump-image /tmp/fw.bin   # for disassembly
+Z=build/tools/z1-cli/z1-cli
+$Z info    --roms roms/korgm1
+$Z dump    --roms roms/korgm1 /tmp/fw.bin                    # raw interleaved 128 KiB image
+$Z disasm  --roms roms/korgm1 E000:0000 40                   # linear disassembly
+$Z boot    --roms roms/korgm1 --clocks 80000000              # run 10 s, report I/O usage
+$Z boot    --roms roms/korgm1 --trace-io 0800-0804 --syx doc/M1_Preload/M1preld.syx@40000000
+$Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing with symbols
+$Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
 ```
+
+`analyze` and `xref` read symbols from `doc/re/symbols.txt` when present (`--symbols FILE` to override).
 
 ## Licence
 

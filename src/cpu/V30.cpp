@@ -471,15 +471,18 @@ void V30::divideError()
 int V30::step()
 {
     cycles_ = 0;
+    lastWasInterrupt_ = false;
 
     if (nmiPending_)
     {
         nmiPending_ = false;
+        lastWasInterrupt_ = true;
         interrupt (2);
     }
     else if (intr_ && if_ && ! inhibitIrq_)
     {
         clk (2 * kBusCycle); // two INTA cycles
+        lastWasInterrupt_ = true;
         interrupt (bus_.interruptAcknowledge());
     }
     else if (halted_)
