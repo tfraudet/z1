@@ -4,6 +4,7 @@
 #include "machine/FactoryReset.h"
 #include "plugin/Z1Editor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -84,11 +85,13 @@ void Z1Processor::loadRoms()
         if (alt->isValid()) fw = std::move (alt);
     }
 
-    // Keep the battery RAM when switching ROM folders.
+    // Keep the battery RAM when switching ROM folders (or the one restored before any
+    // firmware was found).
     std::vector<std::uint8_t> ram;
     {
         const juce::SpinLock::ScopedLockType lock (machineLock_);
         if (machine_) ram = machine_->ram();
+        else ram = pendingRam_;
     }
 
     // PCM and DSP mask ROMs: optional, the instrument is silent without them.
@@ -111,15 +114,63 @@ void Z1Processor::loadRoms()
         firmware_ = std::move (fw);
         pcm_ = pcm->isValid() ? std::move (pcm) : nullptr;
         createMachine (ram.empty() ? nullptr : &ram);
+        pendingRam_.clear();
     }
     else
     {
         romStatus_ = juce::String (error) + " (" + romDirectory_.getFullPathName() + ")";
         const juce::SpinLock::ScopedLockType lock (machineLock_);
+        if (! ram.empty()) pendingRam_ = ram;
         machine_.reset();
         firmware_.reset();
         pcm_.reset();
+        return;
     }
+
+    loadFactoryDataIfBlank();
+}
+
+bool Z1Processor::isBlankMemory (const std::vector<std::uint8_t>& ram)
+{
+    // Never initialised, or initialised by the firmware without any data loaded: the 100
+    // programs and the 100 combinations all carry their default name.
+    if (std::all_of (ram.begin(), ram.end(), [] (std::uint8_t b) { return b == 0; })) return true;
+    const auto count = [&ram] (const char* name)
+    {
+        int n = 0;
+        const auto len = std::strlen (name);
+        for (auto it = std::search (ram.begin(), ram.end(), name, name + len); it != ram.end();
+             it = std::search (it + 1, ram.end(), name, name + len))
+            ++n;
+        return n;
+    };
+    return count ("Init Prog") >= 100 && count ("Init Combi") >= 100;
+}
+
+void Z1Processor::loadFactoryDataIfBlank()
+{
+    // First launch: load the factory data found in the support folder, as if the user had chosen
+    // SYSTEM > Factory reset. A memory with real data restored meanwhile by the host wins.
+    if (! firmware_ || loadingFactoryData_.load()) return;
+    {
+        const juce::SpinLock::ScopedLockType lock (machineLock_);
+        if (! machine_ || ! isBlankMemory (machine_->ram())) return;
+    }
+    const auto syx = findFactoryData();
+    juce::MemoryBlock data;
+    if (! syx.existsAsFile() || ! syx.loadFileAsData (data)) return;
+    stateRestored_ = false;
+    startFactoryReset ({ static_cast<const std::uint8_t*> (data.getData()),
+                         static_cast<const std::uint8_t*> (data.getData()) + data.getSize() },
+                       true, nullptr);
+}
+
+juce::File Z1Processor::findFactoryData()
+{
+    for (const auto& f : supportDirectory().findChildFiles (juce::File::findFiles, false, "*.syx"))
+        if (f.getFileName().equalsIgnoreCase ("M1preld.syx"))
+            return f;
+    return {};
 }
 
 /// Must be called with machineLock_ held.
@@ -407,15 +458,22 @@ void Z1Processor::factoryReset (const juce::File& syx, std::function<void (juce:
     juce::MemoryBlock data;
     if (! syx.loadFileAsData (data)) { onDone ("Cannot read " + syx.getFullPathName()); return; }
 
-    std::vector<std::uint8_t> bytes (static_cast<const std::uint8_t*> (data.getData()),
-                                     static_cast<const std::uint8_t*> (data.getData()) + data.getSize());
-    pool_.addJob ([this, sysex = std::move (bytes), callback = std::move (onDone)]
+    startFactoryReset ({ static_cast<const std::uint8_t*> (data.getData()),
+                         static_cast<const std::uint8_t*> (data.getData()) + data.getSize() },
+                       false, std::move (onDone));
+}
+
+void Z1Processor::startFactoryReset (std::vector<std::uint8_t> data, bool automatic, std::function<void (juce::String)> onDone)
+{
+    if (! firmware_) return;
+    loadingFactoryData_ = true;
+    pool_.addJob ([this, fw = *firmware_, sysex = std::move (data), automatic, callback = std::move (onDone)]
     {
         // A private machine runs the whole procedure (~30 s of emulated time) off the audio thread.
-        z1::machine::M1Machine scratch (*firmware_);
+        z1::machine::M1Machine scratch (fw);
         std::string error;
         const bool ok = z1::machine::factoryReset (scratch, sysex, error);
-        if (ok)
+        if (ok && ! (automatic && stateRestored_.load()))
         {
             const juce::SpinLock::ScopedLockType lock (machineLock_);
             if (machine_)
@@ -425,7 +483,9 @@ void Z1Processor::factoryReset (const juce::File& syx, std::function<void (juce:
                 lastLcdRevision_ = ~0u;
             }
         }
-        juce::MessageManager::callAsync ([callback, msg = juce::String (error)] { callback (msg); });
+        loadingFactoryData_ = false;
+        if (callback)
+            juce::MessageManager::callAsync ([callback, msg = juce::String (error)] { callback (msg); });
     });
 }
 
@@ -462,13 +522,23 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
     if (ram.fromBase64Encoding (state.getProperty ("ram").toString())
         && ram.getSize() == z1::machine::M1Machine::kRamSize)
     {
-        const juce::SpinLock::ScopedLockType lock (machineLock_);
-        if (machine_)
+        std::vector<std::uint8_t> restored (static_cast<const std::uint8_t*> (ram.getData()),
+                                           static_cast<const std::uint8_t*> (ram.getData()) + ram.getSize());
+        stateRestored_ = ! isBlankMemory (restored);    // real data: an automatic factory load must not overwrite it
         {
-            std::memcpy (machine_->ram().data(), ram.getData(), ram.getSize());
-            machine_->reset();     // power cycle with the restored battery RAM
-            lastLcdRevision_ = ~0u;
+            const juce::SpinLock::ScopedLockType lock (machineLock_);
+            if (machine_)
+            {
+                machine_->ram() = restored;
+                machine_->reset();     // power cycle with the restored battery RAM
+                lastLcdRevision_ = ~0u;
+            }
+            else
+            {
+                pendingRam_ = std::move (restored);    // no firmware yet: kept for when the ROM folder is set
+            }
         }
+        loadFactoryDataIfBlank();
     }
 
     if (const juce::String card = state.getProperty ("card").toString(); card.isNotEmpty())

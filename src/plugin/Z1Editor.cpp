@@ -72,6 +72,16 @@ void Z1Editor::timerCallback()
     }
     if (! lastFirmwareLoaded_) { lastFirmwareLoaded_ = true; displaySequence_ = 0; }
 
+    // Automatic first load of the factory data (or a manual reset started elsewhere).
+    if (processor_.isLoadingFactoryData())
+    {
+        if (! busy_ && ! loadingShown_)
+            panel_.lcd().setMessage ("Factory reset", "Loading the factory data...");
+        loadingShown_ = true;
+        return;
+    }
+    if (loadingShown_) { loadingShown_ = false; displaySequence_ = 0; }
+
     Z1DisplayState s;
     if (! processor_.readDisplay (s, displaySequence_)) return;
     if (busy_) return;           // keep the "please wait" message during a factory reset

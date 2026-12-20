@@ -30,6 +30,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser_;
     std::uint32_t displaySequence_ = 0;
     bool busy_ = false;          // factory reset in progress
+    bool loadingShown_ = false;  // "loading the factory data" message on the LCD
     bool lastFirmwareLoaded_ = false;
     bool ready_ = false;         // constructed: resized() may record the window scale
 

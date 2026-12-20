@@ -39,7 +39,9 @@ The sound needs the PCM and DSP mask ROMs (the instrument boots without them, bu
 | `ic42.bin` | `9bda08cf5bddb733f203ed2f6622f18d9635d575` |
 | `ic43.bin` | `bf87f16fa6af1a3076c19c12901b02cbefac3fce` |
 
-Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The PCM files can also sit in a `korgm1p1` subfolder of either. The plugin and the standalone app create this folder on first launch. Another folder can be chosen with **SYSTEM → Select ROM folder…**. That choice applies to every instance and is stored in `Zazart/Z1/Preferences.settings`, not in projects. The `Z1_ROM_DIR` environment variable takes precedence over both. The standalone app keeps its own settings in `Zazart/Z1/Z1.settings`.
+Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The PCM files can also sit in a `korgm1p1` subfolder of either.
+
+**Factory data.** If the factory ALL DATA SysEx file `M1preld.syx` sits at the root of `~/Library/Application Support/Zazart/Z1` (next to the settings, not in `roms`), it is loaded automatically whenever the memory is blank: on the first launch, in a new plugin instance, or when a restored state only holds "Init Prog" / "Init Combi". The firmware parses it itself through the emulated MIDI input (about 2 s); the LCD shows "Loading the factory data..." meanwhile. A memory with real data is never overwritten. **SYSTEM → Factory reset…** reloads any ALL DATA file on demand. The plugin and the standalone app create this folder on first launch. Another folder can be chosen with **SYSTEM → Select ROM folder…**. That choice applies to every instance and is stored in `Zazart/Z1/Preferences.settings`, not in projects. The `Z1_ROM_DIR` environment variable takes precedence over both. The standalone app keeps its own settings in `Zazart/Z1/Z1.settings`.
 
 ## Command-line tool
 
