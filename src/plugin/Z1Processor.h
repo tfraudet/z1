@@ -72,6 +72,10 @@ public:
     juce::File getCardFile() const { return cardFile_; }
 
     juce::AudioParameterFloat& masterVolume() noexcept { return *masterVolume_; }
+    /// Joystick X (pitch bend) and Y (+ vibrato, - VDF modulation), -1..1; VALUE slider, 0..1.
+    juce::AudioParameterFloat& joystickX() noexcept { return *joystickX_; }
+    juce::AudioParameterFloat& joystickY() noexcept { return *joystickY_; }
+    juce::AudioParameterFloat& valueSlider() noexcept { return *value_; }
 
     /// Editor window scale (saved with the state).
     float editorScale = 0.75f;
@@ -106,14 +110,25 @@ private:
     void publishDisplay();
     /// Renders `n` host samples into `left`/`right`, feeding the MIDI events of `midi`
     /// whose positions are in [hostOffset, hostEnd) at their emulated time.
-    void renderHost (float* left, float* right, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi);
-    /// Runs the machine for `n` sound chip samples, appending the stereo mix to the FIFO.
+    /// `outs[2]`/`outs[3]` (outputs 3 and 4) may be null when the auxiliary bus is disabled.
+    void renderHost (float* const* outs, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi);
+    /// Runs the machine for `n` sound chip samples, appending the four outputs to the FIFO.
     void renderInternal (int n);
+    /// Sends the joystick and VALUE parameters to the ADC when they changed.
+    void applyControlParameters();
+    /// After a power cycle with a restored memory, re-selects the program or combination
+    /// it was on (the firmware boots on 00) by pressing the panel keys. Lock held.
+    void scheduleSelection (const std::vector<std::uint8_t>& ram);
+    void runSelectionScript();
     void midiOutByte (std::uint8_t b);
 
     juce::File romDirectory_;
     juce::File cardFile_;
     juce::AudioParameterFloat* masterVolume_ = nullptr;
+    juce::AudioParameterFloat* joystickX_ = nullptr;
+    juce::AudioParameterFloat* joystickY_ = nullptr;
+    juce::AudioParameterFloat* value_ = nullptr;
+    std::array<int, 3> lastAdc_ { -1, -1, -1 };        // pitch, modulation, VALUE codes last sent
     float lastGain_ = 1.0f;
     std::unique_ptr<z1::FirmwareImage> firmware_;
     std::unique_ptr<z1::PcmRom> pcm_;
@@ -126,20 +141,26 @@ private:
     // Sound chips (31.25 kHz) -> host rate. Sized in prepareToPlay; the host block is
     // processed in slices of at most kMaxSlice samples so that nothing allocates.
     static constexpr int kMaxSlice = 1024;
-    // Gain from the MDE outputs (DAC full scale = 1) to the host (H51, calibrated in phase 8).
+    // DAC full scale (±1) = 0 dBFS in the host, before MASTER VOLUME.
     static constexpr float kOutputGain = 1.0f;
     double ratio_ = 1.0;                                // sound chip samples per host sample
     std::array<std::vector<float>, z1::sound::SoundChips::kBuses> buses_;
-    std::array<std::vector<float>, 2> fifo2_;           // stereo mix waiting for the resampler
+    std::array<std::vector<float>, 4> fifo_;            // outputs 1-4 waiting for the resampler
     int fifoCount_ = 0;
-    std::array<juce::WindowedSincInterpolator, 2> resamplers_;
+    std::array<juce::WindowedSincInterpolator, 4> resamplers_;
+    std::vector<float> scratch_;                        // resampler output of a disabled bus
 
     // UI -> audio thread commands
-    juce::AbstractFifo fifo_ { 512 };
+    juce::AbstractFifo commandFifo_ { 512 };
     std::array<Command, 512> commands_ {};
     juce::SpinLock pushLock_;                          // several UI threads may push
     std::array<std::uint64_t, 64> switchDownAt_ {};    // emulated clock of each press
     std::uint64_t pendingRelease_ = 0;                 // switches waiting for the minimum hold time
+
+    struct ScriptStep { double at; int code; bool down; };   // at: seconds after the power cycle
+    std::array<ScriptStep, 6> script_ {};
+    int scriptSize_ = 0, scriptPos_ = 0;
+    std::uint64_t scriptStart_ = 0;
 
     // audio -> UI display snapshot (double buffer)
     std::array<Z1DisplayState, 2> display_ {};

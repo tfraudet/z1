@@ -10,6 +10,7 @@
 #include "rom/PcmRom.h"
 #include "rom/RomSet.h"
 #include "sound/Mde.h"
+#include "sound/OutputStage.h"
 #include "sound/SoundChips.h"
 
 #include <array>
@@ -62,6 +63,13 @@ class M1Machine final : private cpu::Bus
 {
 public:
     static constexpr int kCpuClock = 8'000'000;
+
+    // Selection in the battery RAM (physical addresses = DS offset - 8A40). The firmware
+    // keeps the mode across a power cycle but selects program/combination 00 again.
+    static constexpr std::size_t kRamMode = 0x0B11;      // DS:9551, 0 = COMBI, 2 = PROG, 4 = GLOBAL
+    static constexpr std::size_t kRamProgram = 0x143C;   // DS:9E7C, current program 0-99
+    static constexpr std::size_t kRamCombi = 0x1457;     // DS:9E97, current combination 0-99
+    enum Mode { ModeCombi = 0, ModeProg = 2 };
     static constexpr std::size_t kRamSize = 0x10000;
     static constexpr std::size_t kCardSize = 0x8000;
 
@@ -134,12 +142,15 @@ public:
     /// The effects processor, fed by the buses and programmed by the firmware.
     sound::Mde& mde() noexcept { return mdeUnit_; }
     /// Runs the machine for `samples` sound chip samples (31.25 kHz, 256 CPU clocks each),
-    /// interleaving the CPU and the sound chips. Writes the four MDE outputs (1/L, 2/R, 3, 4)
-    /// into outputs[0..3] and, if `buses` is not null, the buses A, B, C, D into buses[0..3].
+    /// interleaving the CPU and the sound chips. Writes the four analog outputs (1/L, 2/R, 3, 4:
+    /// MDE, 16-bit DAC, 24 dB/oct filter, full scale ±1) into outputs[0..3] and, if `buses`
+    /// is not null, the buses A, B, C, D into buses[0..3].
     void render (int samples, float* const* outputs, float* const* buses = nullptr);
 
-    /// Bus level at the MDE inputs, relative to the sound chip buses (H51).
-    static constexpr float kMdeInputGain = 0.25f;
+    /// Bus level at the MDE inputs, relative to the sound chip buses (H51). Calibrated so that
+    /// no factory program reaches the DAC full scale with a 6-note chord at velocity 127
+    /// (loudest: Drums #2 at -0.1 dBFS, median peak -8 dBFS).
+    static constexpr float kMdeInputGain = 0.125f;
 
     cpu::V50& v50() noexcept { return v50_; }
     void setProbe (Probe* p) noexcept { probe_ = p; }
@@ -180,6 +191,7 @@ private:
     std::array<std::uint8_t, 8> mde_ {};
     sound::SoundChips sound_;
     sound::Mde mdeUnit_;
+    sound::OutputStage outputStage_;
     std::int64_t clockDebt_ = 0;
 
     std::function<void (std::uint8_t)> midiOut_;

@@ -40,11 +40,16 @@ int selfTest()
     z1::ui::PanelView panel;
     std::vector<std::pair<int, bool>> switches;
     std::vector<std::pair<int, int>> notes, adc;
-    std::vector<float> master;
+    std::vector<float> master, values;
+    std::vector<std::pair<float, float>> joystick;
+    int gestures = 0;
     panel.onSwitch = [&] (int code, bool d) { switches.push_back ({ code, d }); };
     panel.onNote = [&] (int n, int v) { notes.push_back ({ n, v }); };
     panel.onAdc = [&] (int ch, int v) { adc.push_back ({ ch, v }); };
     panel.onMasterVolume = [&] (float v) { master.push_back (v); };
+    panel.onJoystick = [&] (float x, float y) { joystick.push_back ({ x, y }); };
+    panel.onJoystickGestureStart = [&] { ++gestures; };
+    panel.onValue = [&] (float v) { values.push_back (v); };
 
     int failures = 0;
     auto check = [&] (bool ok, const char* what) { std::printf ("%s %s\n", ok ? "  ok  " : "  FAIL", what); failures += ok ? 0 : 1; };
@@ -88,19 +93,20 @@ int selfTest()
     check (! adc.empty() && adc.front().first == 2 && adc.front().second > 0 && adc.back() == std::make_pair (2, 0),
            "keyboard: dragging down on a held key sends aftertouch, reset on release");
 
-    // Joystick: right = pitch up (ch0 FF), up = ch1 FF.
-    adc.clear();
+    // Joystick (host parameters): right = pitch up (+1), up = +1; automation is ignored while held.
     const auto jc = joy->getLocalBounds().toFloat().getCentre();
     click (*joy, jc, jc.translated (200.0f, -200.0f), false);
-    bool right = false, up = false;
-    for (auto [ch, v] : adc) { right |= ch == 0 && v == 255; up |= ch == 1 && v == 255; }
-    check (right && up, "joystick: right/up reach full scale on ADC 0/1");
+    check (gestures == 1 && ! joystick.empty() && joystick.back() == std::make_pair (1.0f, 1.0f),
+           "joystick: one gesture, right/up reach +1/+1");
+    panel.setJoystick (0.0f, 0.0f);
+    check (joy->isActive(), "joystick: held stick is not moved by automation");
 
-    // Faders: MASTER VOLUME (parameter) and VALUE (ADC 5).
+    // Faders: MASTER VOLUME and VALUE (host parameters).
     std::sort (faders.begin(), faders.end(), [] (auto* a, auto* b) { return a->getX() < b->getX(); });
-    adc.clear();
     click (*faders[1], { 13.0f, 0.0f }, { 13.0f, 0.0f });
-    check (! adc.empty() && adc.back() == std::make_pair (5, 255), "VALUE fader at the top sends ADC 5 = FF");
+    check (! values.empty() && values.back() > 0.99f, "VALUE fader at the top = 1");
+    panel.setValueSlider (0.25f);
+    check (std::abs (faders[1]->getValue() - 0.25f) < 1e-6f, "VALUE fader follows automation");
     panel.setMasterVolume (0.8f);
     click (*faders[0], { 15.0f, 200.0f }, { 15.0f, 200.0f });
     check (! master.empty() && master.back() < 0.01f, "MASTER VOLUME fader at the bottom = 0");

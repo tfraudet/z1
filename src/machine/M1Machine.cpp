@@ -105,6 +105,7 @@ void M1Machine::reset()
     mde_.fill (0);
     sound_.reset();
     mdeUnit_.reset();
+    outputStage_.reset();
     clockDebt_ = 0;
     adcResult_ = 0;
     v50_.reset();
@@ -182,6 +183,7 @@ void M1Machine::render (int samples, float* const* outputs, float* const* buses)
                 if (buses != nullptr) buses[b][done + i] = chunk[b][i];
             }
             mdeUnit_.process (in, out);
+            outputStage_.process (out);
             for (int o = 0; o < sound::Mde::kOutputs; ++o) outputs[o][done + i] = out[o];
         }
         done += n;

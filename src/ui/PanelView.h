@@ -23,6 +23,10 @@ public:
     std::function<void (int note, int velocity)> onNote;
     std::function<void (float)> onMasterVolume;
     std::function<void()> onMasterGestureStart, onMasterGestureEnd;
+    std::function<void (float x, float y)> onJoystick;     // -1..1
+    std::function<void()> onJoystickGestureStart, onJoystickGestureEnd;
+    std::function<void (float)> onValue;                   // 0..1
+    std::function<void()> onValueGestureStart, onValueGestureEnd;
     std::function<void()> onSystem;     // SYSTEM key: ROMs, factory reset, card, size
     std::function<void()> onCardSlot;
 
@@ -31,6 +35,9 @@ public:
     void setLeds (std::uint16_t leds);
     void setMasterVolume (float v) { masterVolume_.setValue (v); }
     bool isDraggingMaster() const noexcept { return masterDragging_; }
+    /// Automation feedback (ignored while the user holds the control).
+    void setJoystick (float x, float y) { joystick_.setPosition (x, y); }
+    void setValueSlider (float v) { if (! valueDragging_) value_.setValue (v); }
     void setCardName (const juce::String& name) { cardSlot_.setCard (name); }
 
     void paint (juce::Graphics&) override;
@@ -55,7 +62,7 @@ private:
     std::vector<std::pair<RoundKey*, int>> ledKeys_;
     std::vector<Legend> legends_;
     juce::Image texture_;
-    bool masterDragging_ = false;
+    bool masterDragging_ = false, valueDragging_ = false;
 };
 
 } // namespace z1::ui

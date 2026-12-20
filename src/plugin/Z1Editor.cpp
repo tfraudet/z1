@@ -20,6 +20,22 @@ Z1Editor::Z1Editor (Z1Processor& p)
     panel_.onMasterVolume = [&master] (float v) { master.setValueNotifyingHost (master.convertTo0to1 (v)); };
     panel_.onMasterGestureEnd = [&master] { master.endChangeGesture(); };
 
+    // Joystick and VALUE are host parameters (automatable); the processor sends them to the ADC.
+    auto& jx = processor_.joystickX();
+    auto& jy = processor_.joystickY();
+    auto& value = processor_.valueSlider();
+    panel_.onJoystickGestureStart = [&jx, &jy] { jx.beginChangeGesture(); jy.beginChangeGesture(); };
+    panel_.onJoystick = [&jx, &jy] (float x, float y)
+    {
+        jx.setValueNotifyingHost (jx.convertTo0to1 (x));
+        jy.setValueNotifyingHost (jy.convertTo0to1 (y));
+    };
+    panel_.onJoystickGestureEnd = [&jx, &jy] { jx.endChangeGesture(); jy.endChangeGesture(); };
+    panel_.onValueGestureStart = [&value] { value.beginChangeGesture(); };
+    panel_.onValue = [&value] (float v) { value.setValueNotifyingHost (value.convertTo0to1 (v)); };
+    panel_.onValueGestureEnd = [&value] { value.endChangeGesture(); };
+    panel_.setValueSlider (value.get());
+
     panel_.onSystem = [this] { showSystemMenu(); };
     panel_.onCardSlot = [this] { cardSlotClicked(); };
     panel_.setCardName (processor_.hasCard() ? processor_.getCardFile().getFileNameWithoutExtension() : juce::String());
@@ -59,6 +75,8 @@ void Z1Editor::setScale (float scale)
 void Z1Editor::timerCallback()
 {
     if (! panel_.isDraggingMaster()) panel_.setMasterVolume (processor_.masterVolume().get());
+    panel_.setJoystick (processor_.joystickX().get(), processor_.joystickY().get());
+    panel_.setValueSlider (processor_.valueSlider().get());
 
     const bool loaded = processor_.isFirmwareLoaded();
     if (! loaded)

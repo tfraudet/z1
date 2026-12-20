@@ -88,6 +88,12 @@ class Joystick final : public juce::Component, private juce::Timer
 {
 public:
     std::function<void (float x, float y)> onMove;
+    /// From the press to the end of the spring-back.
+    std::function<void()> onGestureStart, onGestureEnd;
+
+    /// Shows a position set elsewhere (automation); ignored while the stick is held or returning.
+    void setPosition (float x, float y);
+    bool isActive() const noexcept { return active_; }
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -100,6 +106,7 @@ private:
     juce::Rectangle<float> travel() const;
 
     juce::Point<float> pos_;     // -1..1, y down
+    bool active_ = false;
 };
 
 /// PROG/SEQ DATA card slot. Click to insert or eject a card image.
