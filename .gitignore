@@ -1,0 +1,20 @@
+# Build
+build/
+build-*/
+cmake-build-*/
+.DS_Store
+
+# Korg copyrighted material - never commit
+roms/
+*.bin
+*.syx
+*.mid
+doc/M1_Preload/
+doc/M1_Preload.zip
+
+# Third-party manuals and photos (reference only, not redistributable)
+doc/*.pdf
+doc/korg m1.png
+
+# Documentation folder (kept local)
+doc/
