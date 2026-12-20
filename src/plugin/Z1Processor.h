@@ -3,13 +3,27 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "machine/M1Machine.h"
 #include "rom/RomSet.h"
+
+#include <array>
+#include <atomic>
+#include <memory>
+
+/// Snapshot of the front panel outputs, published by the audio thread.
+struct Z1DisplayState
+{
+    std::array<std::uint8_t, 80> chars {};       ///< 2 rows x 40 character codes
+    std::array<std::uint8_t, 64> cgram {};       ///< user glyphs 0-7, 8 rows of 5 bits
+    std::uint16_t leds = 0;
+    bool displayOn = false;
+};
 
 class Z1Processor final : public juce::AudioProcessor
 {
 public:
     Z1Processor();
-    ~Z1Processor() override = default;
+    ~Z1Processor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -35,20 +49,72 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // --- ROMs ---
     /// Folder holding the user-supplied ROM dumps.
     static juce::File defaultRomDirectory();
     juce::File getRomDirectory() const { return romDirectory_; }
     void setRomDirectory (const juce::File& dir);
-
-    bool isFirmwareLoaded() const noexcept { return firmware_.isValid(); }
+    bool isFirmwareLoaded() const noexcept { return firmware_ != nullptr; }
     juce::String getRomStatus() const { return romStatus_; }
 
+    // --- front panel (any thread, lock-free) ---
+    void panelSwitch (int code, bool pressed) { push ({ Command::Switch, code, pressed ? 1 : 0 }); }
+    void panelKey (int note, int velocity)    { push ({ Command::Key, note, velocity }); }
+    void panelDamper (bool pressed)           { push ({ Command::Damper, 0, pressed ? 1 : 0 }); }
+    void panelAdc (int channel, int value)    { push ({ Command::Adc, channel, value }); }
+    /// Latest display snapshot. Returns false if nothing changed since `sequence`.
+    bool readDisplay (Z1DisplayState& out, std::uint32_t& sequence) const;
+
+    /// Clears the memory and reloads the factory data from an ALL DATA SysEx file
+    /// (runs in the background; `done` is called on the message thread).
+    void factoryReset (const juce::File& syx, std::function<void (juce::String error)> done);
+
 private:
+    struct Command
+    {
+        enum Type { Switch, Key, Damper, Adc } type;
+        int a = 0, b = 0;
+    };
+
     void loadRoms();
+    void createMachine (const std::vector<std::uint8_t>* ram);
+    void push (const Command& c);
+    void applyCommands();
+    void publishDisplay();
+    void runMachine (double samples);
+    void midiOutByte (std::uint8_t b);
 
     juce::File romDirectory_;
-    z1::FirmwareImage firmware_;
+    std::unique_ptr<z1::FirmwareImage> firmware_;
     juce::String romStatus_;
+
+    std::unique_ptr<z1::machine::M1Machine> machine_;
+    juce::SpinLock machineLock_;
+    double sampleRate_ = 44100.0;
+    double clockRemainder_ = 0.0;
+
+    // UI -> audio thread commands
+    juce::AbstractFifo fifo_ { 512 };
+    std::array<Command, 512> commands_ {};
+    juce::SpinLock pushLock_;                          // several UI threads may push
+    std::array<std::uint64_t, 64> switchDownAt_ {};    // emulated clock of each press
+    std::uint64_t pendingRelease_ = 0;                 // switches waiting for the minimum hold time
+
+    // audio -> UI display snapshot (double buffer)
+    std::array<Z1DisplayState, 2> display_ {};
+    std::atomic<int> displayIndex_ { 0 };
+    std::atomic<std::uint32_t> displaySequence_ { 0 };
+    std::uint32_t lastLcdRevision_ = 0;
+    std::uint16_t lastLeds_ = 0;
+
+    // MIDI OUT parsing (audio thread)
+    juce::MidiBuffer* midiOutTarget_ = nullptr;
+    int midiOutSample_ = 0;
+    std::vector<std::uint8_t> midiOutMessage_;
+    int midiOutExpected_ = 0;
+    std::uint8_t midiOutRunning_ = 0;
+
+    juce::ThreadPool pool_ { 1 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Z1Processor)
 };
