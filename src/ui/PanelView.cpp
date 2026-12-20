@@ -274,57 +274,113 @@ void PanelView::paint (juce::Graphics& g)
 
 void PanelView::paintLogo (juce::Graphics& g) const
 {
-    // "Z1" in hollow block letters. Nothing is drawn where the original maker's logo was.
-    const float x0 = 1300.0f, y0 = 112.0f, h = 70.0f, stroke = 13.0f;
-    juce::Path z;
-    z.startNewSubPath (x0, y0);
-    z.lineTo (x0 + 52.0f, y0);
-    z.lineTo (x0 + 52.0f, y0 + stroke);
-    z.lineTo (x0 + 52.0f - 37.0f, y0 + h - stroke);
-    z.lineTo (x0 + 52.0f, y0 + h - stroke);
-    z.lineTo (x0 + 52.0f, y0 + h);
-    z.lineTo (x0, y0 + h);
-    z.lineTo (x0, y0 + h - stroke);
-    z.lineTo (x0 + 37.0f, y0 + stroke);
-    z.lineTo (x0, y0 + stroke);
-    z.closeSubPath();
+    // Logo block in the top right corner: solid light grey "Z1", the description
+    // strip (grey / blue / white) and the feature list. Nothing else is printed there.
+    const float right = 1414.0f;                      // right edge of the block
+    // Proportions measured on the reference lettering: stroke = 0.2 h, rounded shoulders only
+    // where a diagonal meets a straight stroke, square stroke ends, and a "1" whose head is
+    // barely wider than the stem (square top left, rounded top right).
+    const float h = 72.0f, y0 = 30.0f;
+    const float stroke = h * 0.20f;
+    const float zW = h * 0.86f, gap = h * 0.23f;
+    const float headExt = stroke * 0.22f, headH = h * 0.19f, bevel = h * 0.035f;
+    const float oneW = headExt + stroke;
+    const float x0 = right - (zW + gap + oneW);
 
-    const float x1 = x0 + 66.0f;
-    juce::Path one;
-    one.startNewSubPath (x1, y0 + 10.0f);
-    one.lineTo (x1 + 14.0f, y0);
-    one.lineTo (x1 + 14.0f + stroke, y0);
-    one.lineTo (x1 + 14.0f + stroke, y0 + h);
-    one.lineTo (x1 + 14.0f, y0 + h);
-    one.lineTo (x1 + 14.0f, y0 + 16.0f);
-    one.lineTo (x1, y0 + 22.0f);
-    one.closeSubPath();
+    // "Z": the diagonal joins the top bar and the bottom bar; its two edges are parallel,
+    // `dd` apart horizontally, for a perpendicular thickness of 0.92 stroke. The two rounded
+    // shoulders are built on corners pushed outwards by `ext`, so that after rounding both
+    // bars span exactly 0..zW (the top bar is not shortened on the right, nor the bottom bar
+    // on the left).
+    const float sharp = 0.7f, shoulder = stroke * 1.05f;
+    const auto makeZ = [&] (float ext)
+    {
+        const float span = zW + 2.0f * ext;          // corner to corner, along the bars
+        float dd = stroke;
+        for (int i = 0; i < 30; ++i)
+            dd = 0.92f * stroke * std::sqrt (h * h + (span - dd) * (span - dd)) / h;
+        const auto outer = [&] (float y) { return zW + ext - (span - dd) * y / h; };    // lower right edge
+        const auto inner = [&] (float y) { return -ext + (span - dd) * (1.0f - y / h); }; // upper left edge
+        return std::vector<std::pair<juce::Point<float>, float>> {
+            { { 0.0f, 0.0f }, sharp },                    { { zW + ext, 0.0f }, shoulder },
+            { { outer (h - stroke), h - stroke }, 0.4f }, { { zW, h - stroke }, sharp },
+            { { zW, h }, sharp },                         { { -ext, h }, shoulder },
+            { { inner (stroke), stroke }, 0.4f },         { { 0.0f, stroke }, sharp },
+        };
+    };
+    // Rightmost point of the rounded top right shoulder (quadratic from the cut points, control = corner).
+    const auto shoulderRight = [&] (const std::vector<std::pair<juce::Point<float>, float>>& pts)
+    {
+        const auto prev = pts[0].first, cur = pts[1].first, next = pts[2].first;
+        const float r = juce::jmin (pts[1].second, prev.getDistanceFrom (cur) * 0.5f, cur.getDistanceFrom (next) * 0.5f);
+        const auto a = cur + (prev - cur) * (r / prev.getDistanceFrom (cur));
+        const auto b = cur + (next - cur) * (r / cur.getDistanceFrom (next));
+        float best = 0.0f;
+        for (int k = 0; k <= 64; ++k)
+        {
+            const float t = float (k) / 64.0f;
+            best = juce::jmax (best, (1 - t) * (1 - t) * a.x + 2 * t * (1 - t) * cur.x + t * t * b.x);
+        }
+        return best;
+    };
+    float ext = 0.0f;
+    for (int i = 0; i < 20; ++i) ext += zW - shoulderRight (makeZ (ext));
+    const auto zShape = makeZ (ext);
+
+    // "1": stem plus a slightly wider head, bevelled into the stem on the left.
+    const std::vector<std::pair<juce::Point<float>, float>> oneShape {
+        { { 0.0f, 0.0f }, sharp },                   { { oneW, 0.0f }, stroke * 0.42f },
+        { { oneW, h }, sharp },                      { { headExt, h }, sharp },
+        { { headExt, headH + bevel }, 0.4f },        { { 0.0f, headH }, sharp },
+    };
+
+    auto roundedPolygon = [] (const std::vector<std::pair<juce::Point<float>, float>>& pts, juce::Point<float> origin)
+    {
+        juce::Path path;
+        const size_t n = pts.size();
+        for (size_t i = 0; i < n; ++i)
+        {
+            const auto prev = pts[(i + n - 1) % n].first, cur = pts[i].first, next = pts[(i + 1) % n].first;
+            const float r = juce::jmin (pts[i].second, prev.getDistanceFrom (cur) * 0.5f, cur.getDistanceFrom (next) * 0.5f);
+            const auto a = cur + (prev - cur) * (r / prev.getDistanceFrom (cur));
+            const auto b = cur + (next - cur) * (r / cur.getDistanceFrom (next));
+            if (i == 0) path.startNewSubPath (a + origin);
+            else path.lineTo (a + origin);
+            path.quadraticTo (cur + origin, b + origin);
+        }
+        path.closeSubPath();
+        return path;
+    };
 
     juce::Path logo;
-    logo.addPath (z);
-    logo.addPath (one);
-    logo = logo.createPathWithRoundedCorners (2.5f);
+    logo.addPath (roundedPolygon (zShape, { x0, y0 }));
+    logo.addPath (roundedPolygon (oneShape, { x0 + zW + gap, y0 }));
 
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3b40), x0, y0, juce::Colour (0xff222327), x0, y0 + h, false));
+    // Silk-screened light grey: the same ink as the grey part of the strip below.
+    const juce::Colour grey (0xffb2b6bd);
+    g.setColour (grey);
     g.fillPath (logo);
-    g.setColour (juce::Colour (0xffb8b9bc));
-    g.strokePath (logo, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
 
-    // Light strip with the model description and a blue square.
-    const juce::Rectangle<float> strip (1290.0f, 196.0f, 132.0f, 14.0f);
-    g.setColour (juce::Colour (0xffc9ccd2));
-    g.fillRect (strip);
-    g.setColour (juce::Colour (0xff3d7fd0));
-    g.fillRect (strip.withLeft (strip.getRight() - 14.0f).reduced (0.0f, 0.0f));
-    g.setColour (juce::Colour (0xff23252a));
-    g.setFont (legendFont (7.5f));
-    g.drawText ("MUSIC WORKSTATION", strip.withTrimmedRight (16.0f).withTrimmedLeft (4.0f), juce::Justification::centredLeft);
+    // Strip: grey band with white lettering, then a blue and a white square.
+    const float stripW = 150.0f, stripH = 17.0f, sq = 22.0f;
+    const juce::Rectangle<float> strip (right - stripW, y0 + h + 16.0f, stripW, stripH);
+    g.setColour (juce::Colour (0xffdfe6ee));
+    g.fillRect (strip.withLeft (strip.getRight() - sq));
+    g.setColour (juce::Colour (0xff5a96e0));
+    g.fillRect (strip.withLeft (strip.getRight() - 2.0f * sq).withWidth (sq));
+    const auto band = strip.withWidth (stripW - 2.0f * sq);
+    g.setColour (grey);
+    g.fillRect (band);
+    g.setColour (juce::Colour (0xfff7f8fa));
+    g.setFont (legendFont (8.0f));
+    g.drawText ("MUSIC WORKSTATION", band.withTrimmedLeft (6.0f), juce::Justification::centredLeft);
 
-    g.setColour (colours::legendDim);
+    g.setColour (colours::legend);
     g.setFont (legendFont (6.5f));
-    const char* lines[] = { "PCM SYNTHESIS", "DIGITAL FILTER", "MULTI DIGITAL EFFECTS", "8 TRACK SEQUENCER" };
+    const char* lines[] = { "PCM SYNTHESIS SYSTEM", "DIGITAL FILTER", "MULTI DIGITAL EFFECTS", "8 TRACK SEQUENCER" };
     for (int i = 0; i < 4; ++i)
-        g.drawText (lines[i], juce::Rectangle<float> (1290.0f, 218.0f + 9.0f * float (i), 132.0f, 8.0f), juce::Justification::centredRight);
+        g.drawText (lines[i], juce::Rectangle<float> (right - stripW, strip.getBottom() + 9.0f + 9.0f * float (i), stripW, 8.0f),
+                    juce::Justification::centredRight);
 }
 
 } // namespace z1::ui

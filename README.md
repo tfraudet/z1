@@ -25,7 +25,7 @@ Artefacts: `build/Z1_artefacts/<Config>/{VST3,AU,Standalone}`.
 | `rev19-ic23-880219.bin` | `8df016ae172904eb94bc782a054bd783878c6f75` |
 | `rev19-ic32-880319.bin` | `2b96e054a08bf1091310d9367e35fbcf52003a80` |
 
-Copy them to `~/Library/Application Support/Z1/roms`, or pick the folder from the plugin interface. The `Z1_ROM_DIR` environment variable takes precedence over the default folder.
+Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The plugin and the standalone app create this folder on first launch. Another folder can be chosen with **SYSTEM → Select ROM folder…**. That choice applies to every instance and is stored in `Zazart/Z1/Preferences.settings`, not in projects. The `Z1_ROM_DIR` environment variable takes precedence over both. The standalone app keeps its own settings in `Zazart/Z1/Z1.settings`.
 
 ## Command-line tool
 

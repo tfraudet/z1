@@ -31,6 +31,7 @@ private:
     std::uint32_t displaySequence_ = 0;
     bool busy_ = false;          // factory reset in progress
     bool lastFirmwareLoaded_ = false;
+    bool ready_ = false;         // constructed: resized() may record the window scale
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Z1Editor)
 };

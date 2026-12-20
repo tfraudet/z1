@@ -60,6 +60,10 @@ target_sources(Z1 PRIVATE
     src/ui/KeyboardView.cpp
     src/ui/PanelView.cpp)
 
+# Own standalone application: settings in ~/Library/Application Support/Zazart/Z1.
+target_sources(Z1_Standalone PRIVATE src/plugin/Z1StandaloneApp.cpp)
+target_compile_definitions(Z1_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+
 target_compile_definitions(Z1 PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

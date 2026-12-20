@@ -11,8 +11,13 @@ constexpr double kMinSwitchHoldSeconds = 0.06;   // the firmware scans the switc
 Z1Processor::Z1Processor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    // ROM folder, by priority: Z1_ROM_DIR, the folder chosen with SYSTEM (machine-wide
+    // preference, not saved in projects), then the default support folder.
+    defaultRomDirectory().createDirectory();
     if (auto env = juce::SystemStats::getEnvironmentVariable ("Z1_ROM_DIR", {}); env.isNotEmpty())
         romDirectory_ = juce::File (env);
+    else if (auto chosen = juce::File (preferences()->getValue ("romDirectory")); chosen.isDirectory())
+        romDirectory_ = chosen;
     else
         romDirectory_ = defaultRomDirectory();
 
@@ -28,23 +33,52 @@ Z1Processor::~Z1Processor()
     if (hasCard()) ejectCard();
 }
 
+juce::File Z1Processor::supportDirectory()
+{
+   #if JUCE_MAC
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Application Support/Zazart/Z1");
+   #else
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Zazart/Z1");
+   #endif
+}
+
 juce::File Z1Processor::defaultRomDirectory()
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-        .getChildFile ("Application Support/Z1/roms");
+    return supportDirectory().getChildFile ("roms");
+}
+
+std::unique_ptr<juce::PropertiesFile> Z1Processor::preferences()
+{
+    // Shared by every instance, plugin or standalone: Zazart/Z1/Preferences.settings.
+    // Opened on demand (rarely used), so no object outlives the JUCE message thread.
+    return std::make_unique<juce::PropertiesFile> (supportDirectory().getChildFile ("Preferences.settings"),
+                                                   juce::PropertiesFile::Options());
 }
 
 void Z1Processor::setRomDirectory (const juce::File& dir)
 {
     romDirectory_ = dir;
+    // Remember the choice for every instance; choosing the default folder clears it.
+    auto prefs = preferences();
+    if (dir == defaultRomDirectory()) prefs->removeValue ("romDirectory");
+    else prefs->setValue ("romDirectory", dir.getFullPathName());
+    prefs->saveIfNeeded();
     loadRoms();
 }
 
 void Z1Processor::loadRoms()
 {
+    // The dumps may sit directly in the folder or in a "korgm1" subfolder (MAME layout).
     std::string error;
     auto fw = std::make_unique<z1::FirmwareImage> (
         z1::FirmwareImage::load (romDirectory_.getFullPathName().toStdString(), z1::kFirmwareRev19, error));
+    if (const auto sub = romDirectory_.getChildFile ("korgm1"); ! fw->isValid() && sub.isDirectory())
+    {
+        std::string subError;
+        auto alt = std::make_unique<z1::FirmwareImage> (
+            z1::FirmwareImage::load (sub.getFullPathName().toStdString(), z1::kFirmwareRev19, subError));
+        if (alt->isValid()) fw = std::move (alt);
+    }
 
     // Keep the battery RAM when switching ROM folders.
     std::vector<std::uint8_t> ram;
@@ -343,9 +377,8 @@ void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::ValueTree state ("Z1State");
     state.setProperty ("version", 2, nullptr);
-    state.setProperty ("romDirectory", romDirectory_.getFullPathName(), nullptr);
     state.setProperty ("master", masterVolume_->get(), nullptr);
-    state.setProperty ("editorScale", editorScale, nullptr);
+    state.setProperty ("windowScale", editorScale, nullptr);
     if (cardFile_ != juce::File()) state.setProperty ("card", cardFile_.getFullPathName(), nullptr);
     {
         const juce::SpinLock::ScopedLockType lock (machineLock_);
@@ -365,12 +398,8 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
     if (! state.isValid() || ! state.hasType ("Z1State"))
         return;
 
-    const juce::String dir = state.getProperty ("romDirectory").toString();
-    if (dir.isNotEmpty() && juce::File (dir) != romDirectory_)
-        setRomDirectory (juce::File (dir));
-
     if (state.hasProperty ("master")) *masterVolume_ = float (state.getProperty ("master"));
-    if (state.hasProperty ("editorScale")) editorScale = juce::jlimit (0.5f, 2.0f, float (state.getProperty ("editorScale")));
+    if (state.hasProperty ("windowScale")) editorScale = juce::jlimit (0.5f, 2.0f, float (state.getProperty ("windowScale")));
 
     juce::MemoryBlock ram;
     if (ram.fromBase64Encoding (state.getProperty ("ram").toString())
