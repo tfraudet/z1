@@ -104,6 +104,7 @@ void M1Machine::reset()
     vdf_.fill (0);
     mde_.fill (0);
     sound_.reset();
+    mdeUnit_.reset();
     clockDebt_ = 0;
     adcResult_ = 0;
     v50_.reset();
@@ -159,18 +160,30 @@ void M1Machine::setSoundRoms (const PcmRom* pcm)
         sound_.setRoms (nullptr, 0, nullptr);
 }
 
-void M1Machine::render (int samples, float* const* buses)
+void M1Machine::render (int samples, float* const* outputs, float* const* buses)
 {
     // Register writes take effect at the end of the CPU slice: 8 samples = 256 us.
     constexpr int kChunk = 8;
+    constexpr int kBuses = sound::SoundChips::kBuses;
+    float chunk[kBuses][kChunk];
+    float* bus[kBuses] { chunk[0], chunk[1], chunk[2], chunk[3] };
     for (int done = 0; done < samples;)
     {
         const int n = std::min (kChunk, samples - done);
         clockDebt_ += std::int64_t (n) * sound::SoundChips::kClocksPerSample;
         while (clockDebt_ > 0) clockDebt_ -= run (clockDebt_);
-        float* out[sound::SoundChips::kBuses];
-        for (int b = 0; b < sound::SoundChips::kBuses; ++b) out[b] = buses[b] + done;
-        sound_.render (n, out);
+        sound_.render (n, bus);
+        for (int i = 0; i < n; ++i)
+        {
+            float in[kBuses], out[sound::Mde::kOutputs];
+            for (int b = 0; b < kBuses; ++b)
+            {
+                in[b] = chunk[b][i] * kMdeInputGain;
+                if (buses != nullptr) buses[b][done + i] = chunk[b][i];
+            }
+            mdeUnit_.process (in, out);
+            for (int o = 0; o < sound::Mde::kOutputs; ++o) outputs[o][done + i] = out[o];
+        }
         done += n;
     }
 }
@@ -256,6 +269,7 @@ void M1Machine::ioWrite8 (std::uint16_t p, std::uint8_t v)
     else if (p >= 0x0500 && p < 0x0510)
     {
         mde_[(p >> 1) & 7] = v;
+        mdeUnit_.write (p, v);
         if (onSoundWrite) onSoundWrite (p, v);
     }
     else if (p >= 0x0800 && p < 0x0810) { scanner_.write ((p >> 1) & 7, v); updateIrqs(); }

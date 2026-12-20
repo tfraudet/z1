@@ -11,7 +11,8 @@ add_executable(z1_tests
     test_rom.cpp
     test_v50.cpp
     test_machine.cpp
-    test_sound.cpp)
+    test_sound.cpp
+    test_mde.cpp)
 
 target_link_libraries(z1_tests PRIVATE z1_core Catch2::Catch2WithMain)
 

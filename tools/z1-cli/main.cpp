@@ -63,7 +63,7 @@ void usage()
                "         --midi HEX@T --syx FILE@T --adc CH=VAL --ram-in FILE --ram-out FILE --lcd --lcd-changes\n"
                "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE\n"
                "soundlog/curves: --from T --voice N --summary --env-hold S --svg FILE (curves: --out FILE.csv)\n"
-               "render: --out FILE.wav [--from T] [--buses]   (needs the PCM ROMs ic36-ic43 and ic20, ic26 or ic30)");
+               "render: --out FILE.wav [--from T] [--buses | --outputs]   (needs the PCM ROMs ic36-ic43 and ic20, ic26 or ic30)");
 }
 
 constexpr double kClock = machine::M1Machine::kCpuClock;
@@ -90,7 +90,8 @@ struct Options
     bool summary = false;          // soundlog: per-register summary instead of the write list
     int voice = -1;                // soundlog: only this voice
     double envelopeHold = -1.0;    // soundlog: VDF2 voice-active flag stays 1 for this long (s) after a key-off write; <0 = always 0
-    bool buses = false;            // render: write the four buses instead of the stereo mix
+    bool buses = false;            // render: write the four buses A-D instead of the stereo output
+    bool outputs = false;          // render: write the four MDE outputs (1/L, 2/R, 3, 4)
 };
 
 /// Splits "X@T+D" into X, T and D. Returns false if '@' is missing.
@@ -126,6 +127,7 @@ bool parseArgs (int argc, char** argv, Options& o)
         else if (a == "--voice" && (v = next()))     o.voice = std::atoi (v);
         else if (a == "--summary")                   o.summary = true;
         else if (a == "--buses")                     o.buses = true;
+        else if (a == "--outputs")                   o.outputs = true;
         else if (a == "--svg" && (v = next()))       o.svgPath = v;
         else if (a == "--env-hold" && (v = next()))  o.envelopeHold = std::atof (v);
         else if (a == "--lcd")                       o.lcd = true;
@@ -382,7 +384,6 @@ bool collectSoundLog (const FirmwareImage& fw, const Options& o, std::vector<Sou
     std::array<std::uint8_t, 0x200> vdfLow {};
     std::array<std::uint8_t, 0x200> tgBytes {};
     std::array<std::uint8_t, 6> mdeData {};
-    int mdeCount = 0;
     std::map<std::pair<std::string, int>, std::uint64_t> lastTg;
     mm.onSoundWrite = [&] (std::uint16_t port, std::uint8_t v)
     {
@@ -399,14 +400,13 @@ bool collectSoundLog (const FirmwareImage& fw, const Options& o, std::vector<Sou
         }
         else if (port >= 0x500 && port < 0x510)
         {
-            if (port < 0x50C) { mdeData[size_t (mdeCount++ % 6)] = v; return; }
+            if (port < 0x50C) { mdeData[size_t ((port - 0x500) >> 1)] = v; return; }
             if (port == 0x50C)
             {
                 std::uint64_t word = 0;
                 for (int i = 5; i >= 0; --i) word = (word << 8) | mdeData[size_t (i)];
                 std::snprintf (name, sizeof name, "MDE.word[%03X]", v);
                 log.push_back ({ t, pc, name, -1, word, 48 });
-                mdeCount = 0;
             }
             else
             {
@@ -553,38 +553,46 @@ int cmdRender (const FirmwareImage& fw, const Options& o)
     using sound::SoundChips;
     const auto from = std::uint64_t (std::max (0.0, o.logFrom) * SoundChips::kSampleRate);
     std::uint64_t produced = 0;
-    std::array<std::vector<float>, SoundChips::kBuses> buses;
-    std::array<float, 256> chunk[SoundChips::kBuses] {};
+    std::array<std::vector<float>, SoundChips::kBuses> buses, outs;
+    std::array<float, 256> chunk[SoundChips::kBuses] {}, outChunk[sound::Mde::kOutputs] {};
     m.runner = [&] (std::uint64_t clocks)
     {
         auto n = std::max<std::uint64_t> (1, (clocks + SoundChips::kClocksPerSample - 1) / SoundChips::kClocksPerSample);
         while (n > 0)
         {
             const int k = int (std::min<std::uint64_t> (n, chunk[0].size()));
-            float* out[SoundChips::kBuses] { chunk[0].data(), chunk[1].data(), chunk[2].data(), chunk[3].data() };
-            mm.render (k, out);
+            float* bus[SoundChips::kBuses] { chunk[0].data(), chunk[1].data(), chunk[2].data(), chunk[3].data() };
+            float* out[sound::Mde::kOutputs] { outChunk[0].data(), outChunk[1].data(), outChunk[2].data(), outChunk[3].data() };
+            mm.render (k, out, bus);
             for (int i = 0; i < k; ++i, ++produced)
                 if (produced >= from)
-                    for (int b = 0; b < SoundChips::kBuses; ++b) buses[size_t (b)].push_back (chunk[b][size_t (i)]);
+                    for (int b = 0; b < SoundChips::kBuses; ++b)
+                    {
+                        buses[size_t (b)].push_back (chunk[b][size_t (i)]);
+                        outs[size_t (b)].push_back (outChunk[b][size_t (i)]);
+                    }
             n -= std::uint64_t (k);
         }
     };
     if (! runMachine (o, m)) return 1;
 
     const auto frames = buses[0].size();
-    const int channels = o.buses ? SoundChips::kBuses : 2;
+    const int channels = (o.buses || o.outputs) ? 4 : 2;
     std::vector<float> data (frames * size_t (channels));
-    if (o.buses)
+    for (size_t i = 0; i < frames; ++i)
+        for (int c = 0; c < channels; ++c)
+            data[i * size_t (channels) + size_t (c)] = (o.buses ? buses : outs)[size_t (c)][i];
     {
+        // Reference level: the buses mixed without effects (A left, B right, C and D centre).
+        double dry = 0;
         for (size_t i = 0; i < frames; ++i)
-            for (int b = 0; b < SoundChips::kBuses; ++b) data[i * 4 + size_t (b)] = buses[size_t (b)][i];
-    }
-    else
-    {
-        std::vector<float> l (frames), r (frames);
-        const float* in[SoundChips::kBuses] { buses[0].data(), buses[1].data(), buses[2].data(), buses[3].data() };
-        SoundChips::mixStereo (in, l.data(), r.data(), int (frames));
-        for (size_t i = 0; i < frames; ++i) { data[i * 2] = l[i]; data[i * 2 + 1] = r[i]; }
+        {
+            const double c = 0.70710678 * (buses[2][i] + buses[3][i]);
+            const double l = buses[0][i] + c, r = buses[1][i] + c;
+            dry += l * l + r * r;
+        }
+        if (frames > 0)
+            std::printf ("dry bus mix rms %.1f dBFS\n", 10 * std::log10 (std::max (dry / double (2 * frames), 1e-18)));
     }
 
     float peak = 0;

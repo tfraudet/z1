@@ -331,11 +331,17 @@ void Z1Processor::renderInternal (int n)
     while (n > 0)
     {
         const int k = std::min (n, int (buses_[0].size()));
-        float* out[SoundChips::kBuses] { buses_[0].data(), buses_[1].data(), buses_[2].data(), buses_[3].data() };
+        float* out[z1::sound::Mde::kOutputs] { buses_[0].data(), buses_[1].data(), buses_[2].data(), buses_[3].data() };
         machine_->render (k, out);
 
+        // Outputs 1/L and 2/R of the effects processor; outputs 3 and 4 reach them through
+        // the output 3/4 pans of the program (separate outputs: phase 8).
         const int room = std::min (k, int (fifo2_[0].size()) - fifoCount_);
-        SoundChips::mixStereo (out, fifo2_[0].data() + fifoCount_, fifo2_[1].data() + fifoCount_, room);
+        for (int i = 0; i < room; ++i)
+        {
+            fifo2_[0][size_t (fifoCount_ + i)] = out[0][i] * kOutputGain;
+            fifo2_[1][size_t (fifoCount_ + i)] = out[1][i] * kOutputGain;
+        }
         fifoCount_ += room;
         n -= k;
     }

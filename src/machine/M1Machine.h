@@ -9,6 +9,7 @@
 #include "cpu/V50.h"
 #include "rom/PcmRom.h"
 #include "rom/RomSet.h"
+#include "sound/Mde.h"
 #include "sound/SoundChips.h"
 
 #include <array>
@@ -130,10 +131,15 @@ public:
     sound::SoundChips& sound() noexcept { return sound_; }
     /// Wave ROM and DSP mask ROM; `pcm` must outlive the machine (nullptr = silent).
     void setSoundRoms (const PcmRom* pcm);
+    /// The effects processor, fed by the buses and programmed by the firmware.
+    sound::Mde& mde() noexcept { return mdeUnit_; }
     /// Runs the machine for `samples` sound chip samples (31.25 kHz, 256 CPU clocks each),
-    /// interleaving the CPU and the sound chips, and writes the buses A, B, C, D into
-    /// buses[0..3].
-    void render (int samples, float* const* buses);
+    /// interleaving the CPU and the sound chips. Writes the four MDE outputs (1/L, 2/R, 3, 4)
+    /// into outputs[0..3] and, if `buses` is not null, the buses A, B, C, D into buses[0..3].
+    void render (int samples, float* const* outputs, float* const* buses = nullptr);
+
+    /// Bus level at the MDE inputs, relative to the sound chip buses (H51).
+    static constexpr float kMdeInputGain = 0.25f;
 
     cpu::V50& v50() noexcept { return v50_; }
     void setProbe (Probe* p) noexcept { probe_ = p; }
@@ -173,6 +179,7 @@ private:
     std::array<std::uint8_t, 0x200> tg_ {};
     std::array<std::uint8_t, 8> mde_ {};
     sound::SoundChips sound_;
+    sound::Mde mdeUnit_;
     std::int64_t clockDebt_ = 0;
 
     std::function<void (std::uint8_t)> midiOut_;
