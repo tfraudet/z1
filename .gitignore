@@ -18,3 +18,9 @@ doc/korg m1.png
 
 # Documentation folder (kept local)
 doc/
+
+# External test data (downloaded by tools/fetch-singlestep.sh)
+third_party/
+
+# clangd index
+.cache/
