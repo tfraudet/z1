@@ -126,6 +126,8 @@ private:
     // Sound chips (31.25 kHz) -> host rate. Sized in prepareToPlay; the host block is
     // processed in slices of at most kMaxSlice samples so that nothing allocates.
     static constexpr int kMaxSlice = 1024;
+    // Gain from the MDE outputs (DAC full scale = 1) to the host (H51, calibrated in phase 8).
+    static constexpr float kOutputGain = 1.0f;
     double ratio_ = 1.0;                                // sound chip samples per host sample
     std::array<std::vector<float>, z1::sound::SoundChips::kBuses> buses_;
     std::array<std::vector<float>, 2> fifo2_;           // stereo mix waiting for the resampler
