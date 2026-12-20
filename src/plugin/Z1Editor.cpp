@@ -24,12 +24,16 @@ Z1Editor::Z1Editor (Z1Processor& p)
     panel_.onCardSlot = [this] { cardSlotClicked(); };
     panel_.setCardName (processor_.hasCard() ? processor_.getCardFile().getFileNameWithoutExtension() : juce::String());
 
+    // Read the saved scale first: configuring the resize limits resizes the window,
+    // and resized() records the current scale.
+    const float scale = processor_.editorScale;
     const float w = float (z1::ui::PanelView::kWidth), h = float (z1::ui::PanelView::kHeight);
     setResizable (true, true);
     setResizeLimits (juce::roundToInt (w * kMinScale), juce::roundToInt (h * kMinScale),
                      juce::roundToInt (w * kMaxScale), juce::roundToInt (h * kMaxScale));
     getConstrainer()->setFixedAspectRatio (double (w) / double (h));
-    setScale (processor_.editorScale);
+    setScale (scale);
+    ready_ = true;
 
     startTimerHz (30);
     timerCallback();
@@ -42,7 +46,7 @@ void Z1Editor::resized()
     const float scale = float (getWidth()) / float (z1::ui::PanelView::kWidth);
     panel_.setTransform (juce::AffineTransform::scale (scale));
     panel_.setBounds (0, 0, z1::ui::PanelView::kWidth, z1::ui::PanelView::kHeight);
-    processor_.editorScale = scale;
+    if (ready_) processor_.editorScale = scale;
 }
 
 void Z1Editor::setScale (float scale)
