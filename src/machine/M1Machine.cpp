@@ -204,12 +204,14 @@ void M1Machine::memWrite8 (std::uint32_t a, std::uint8_t v)
 std::uint8_t M1Machine::ioRead8 (std::uint16_t p)
 {
     std::uint8_t v = 0xFF;
-    if (p >= 0x0200 && p < 0x0500) v = 0x00;                         // TG: never busy (H13)
+    if (onSoundRead && ((p >= 0x0200 && p < 0x0510) || (p >= 0x1000 && p < 0x1400))) v = onSoundRead (p);
+    else if (p >= 0x0200 && p < 0x0500) v = 0x00;                    // VDF: never busy (H13)
     else if (p >= 0x0500 && p < 0x0510) v = 0x00;                    // MDE
     else if (p >= 0x0800 && p < 0x0810) { v = scanner_.read ((p >> 1) & 7); updateIrqs(); }
     else if (p >= 0x0900 && p < 0x0A00) v = adcResult_;
     else if (p >= 0x0A00 && p < 0x0A10) v = ppiRead ((p >> 1) & 7);
-    else if (p >= 0x1000 && p < 0x1400) v = 0x00;                    // VDF: never busy (H18)
+    else if (p >= 0x1200 && p < 0x1220) v = tg_[(p - 0x1000) >> 1] & 1; // TG voice status: key-on latch (H30)
+    else if (p >= 0x1000 && p < 0x1400) v = 0x00;                    // TG: never busy (1254 bit 0)
     if (probe_) probe_->ioAccess (p, v, false);
     return v;
 }
@@ -220,7 +222,7 @@ void M1Machine::ioWrite8 (std::uint16_t p, std::uint8_t v)
 
     if (p >= 0x0200 && p < 0x0500)
     {
-        tg_[(p >> 1) & 0x3FF] = v;
+        vdf_[(p - 0x200) >> 1] = v;
         if (onSoundWrite) onSoundWrite (p, v);
     }
     else if (p >= 0x0500 && p < 0x0510)
@@ -232,7 +234,7 @@ void M1Machine::ioWrite8 (std::uint16_t p, std::uint8_t v)
     else if (p >= 0x0A00 && p < 0x0A10) ppiWrite ((p >> 1) & 7, v);
     else if (p >= 0x1000 && p < 0x1400)
     {
-        vdf_[(p - 0x1000) >> 1] = v;
+        tg_[(p - 0x1000) >> 1] = v;
         if (onSoundWrite) onSoundWrite (p, v);
     }
 }

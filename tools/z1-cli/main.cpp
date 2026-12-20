@@ -37,10 +37,15 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <fstream>
 #include <string>
+#include <set>
+#include <map>
+#include <tuple>
+#include <array>
 #include <vector>
 
 using namespace z1;
@@ -50,11 +55,12 @@ namespace {
 
 void usage()
 {
-    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|factory-reset|analyze|xref> --roms DIR [options]\n"
+    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|soundlog|curves|factory-reset|analyze|xref> --roms DIR [options]\n"
                "  dump FILE | disasm SEG:OFF [COUNT] | factory-reset SYX | xref TARGET...\n"
                "options: --seconds S --clocks N --press NAME@T[+D] --switch CODE@T[+D] --note N[:V]@T[+D]\n"
                "         --midi HEX@T --syx FILE@T --adc CH=VAL --ram-in FILE --ram-out FILE --lcd --lcd-changes\n"
-               "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE");
+               "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE\n"
+               "soundlog/curves: --from T --voice N --summary --env-hold S --svg FILE (curves: --out FILE.csv)");
 }
 
 constexpr double kClock = machine::M1Machine::kCpuClock;
@@ -70,13 +76,17 @@ struct Event
 
 struct Options
 {
-    std::string command, romDir, symbolsPath, outPath, ramIn, ramOut;
+    std::string command, romDir, symbolsPath, outPath, ramIn, ramOut, svgPath;
     std::vector<std::string> positional;
     std::uint64_t clocks = 80'000'000;
     std::vector<Range> traceIo, traceMem;
     std::vector<Event> events;
     std::vector<std::pair<int, int>> adc;
     bool lcd = false, lcdChanges = false, branding = true;
+    double logFrom = 0.0;          // soundlog: ignore writes before this time (s)
+    bool summary = false;          // soundlog: per-register summary instead of the write list
+    int voice = -1;                // soundlog: only this voice
+    double envelopeHold = -1.0;    // soundlog: VDF2 voice-active flag stays 1 for this long (s) after a key-off write; <0 = always 0
 };
 
 /// Splits "X@T+D" into X, T and D. Returns false if '@' is missing.
@@ -108,6 +118,11 @@ bool parseArgs (int argc, char** argv, Options& o)
         else if (a == "--ram-in" && (v = next()))    o.ramIn = v;
         else if (a == "--clocks" && (v = next()))    o.clocks = std::strtoull (v, nullptr, 0);
         else if (a == "--seconds" && (v = next()))   o.clocks = secondsToClocks (std::atof (v));
+        else if (a == "--from" && (v = next()))      o.logFrom = std::atof (v);
+        else if (a == "--voice" && (v = next()))     o.voice = std::atoi (v);
+        else if (a == "--summary")                   o.summary = true;
+        else if (a == "--svg" && (v = next()))       o.svgPath = v;
+        else if (a == "--env-hold" && (v = next()))  o.envelopeHold = std::atof (v);
         else if (a == "--lcd")                       o.lcd = true;
         else if (a == "--lcd-changes")               o.lcdChanges = true;
         else if (a == "--no-branding")               o.branding = false;
@@ -322,6 +337,269 @@ int cmdRun (const FirmwareImage& fw, const Options& o)
     return 0;
 }
 
+// --- soundlog ---------------------------------------------------------------------------------
+// Decodes the sound chip port writes (doc/re/tg-registers.md):
+//   VDF  0200-04FF: 16-bit registers written low byte at p, high byte at p+2; banks of 0x40
+//        ports with one register per voice at a step of 4 (voice = (p & 3F) / 4).
+//   TG   1000-11FF: banks of 0x80 ports, 8 ports per voice (voice = (p & 7F) / 8), multi-byte
+//        values written low byte first at a step of 2. 1200+2v: key-on. 1220-13FF: globals.
+//   MDE  0500-050E: 6 data bytes then the word address at 050C.
+struct SoundWrite
+{
+    double t;
+    std::uint32_t pc;
+    std::string reg;
+    int voice;
+    std::uint64_t value;
+    int bits;
+};
+
+const char* vdfName (int bank)
+{
+    switch (bank)
+    {
+        case 0x200: return "VDF1.ampSlope";   case 0x240: return "VDF1.amp";
+        case 0x280: return "VDF1.cutSlope";   case 0x2C0: return "VDF1.cutoff";
+        case 0x300: return "pan";
+        case 0x400: return "VDF2.ampSlope";   case 0x440: return "VDF2.amp";
+        case 0x480: return "VDF2.cutSlope";   case 0x4C0: return "VDF2.cutoff";
+        default:    return nullptr;
+    }
+}
+
+/// Runs the scenario of `o` and returns the decoded sound chip writes.
+bool collectSoundLog (const FirmwareImage& fw, const Options& o, std::vector<SoundWrite>& log)
+{
+    TraceMachine m (fw);
+    m.instrument = false;
+    auto& mm = m.machine();
+
+    std::array<std::uint8_t, 0x200> vdfLow {};
+    std::array<std::uint8_t, 0x200> tgBytes {};
+    std::array<std::uint8_t, 6> mdeData {};
+    int mdeCount = 0;
+    std::map<std::pair<std::string, int>, std::uint64_t> lastTg;
+    mm.onSoundWrite = [&] (std::uint16_t port, std::uint8_t v)
+    {
+        const double t = double (mm.clock()) / kClock;
+        const auto pc = mm.pc();
+        char name[32];
+        if (port >= 0x200 && port < 0x500)
+        {
+            if ((port & 2) == 0) { vdfLow[size_t ((port - 0x200) >> 1)] = v; return; }
+            const int p = port - 2, bank = p & ~0x3F;
+            const char* n = vdfName (bank);
+            if (n == nullptr) { std::snprintf (name, sizeof name, "VDF.%03X", bank); n = name; }
+            log.push_back ({ t, pc, n, (p & 0x3F) / 4, std::uint64_t (vdfLow[size_t ((p - 0x200) >> 1)] | (v << 8)), 16 });
+        }
+        else if (port >= 0x500 && port < 0x510)
+        {
+            if (port < 0x50C) { mdeData[size_t (mdeCount++ % 6)] = v; return; }
+            if (port == 0x50C)
+            {
+                std::uint64_t word = 0;
+                for (int i = 5; i >= 0; --i) word = (word << 8) | mdeData[size_t (i)];
+                std::snprintf (name, sizeof name, "MDE.word[%03X]", v);
+                log.push_back ({ t, pc, name, -1, word, 48 });
+                mdeCount = 0;
+            }
+            else
+            {
+                std::snprintf (name, sizeof name, "MDE.%03X", port);
+                log.push_back ({ t, pc, name, -1, v, 8 });
+            }
+        }
+        else if (port >= 0x1000 && port < 0x1200)
+        {
+            tgBytes[size_t ((port - 0x1000) >> 1)] = v;
+            const int bank = port & ~0x7F, voice = (port & 0x7F) / 8, b = (port & 7) / 2;
+            const auto byteAt = [&] (int k) { return std::uint64_t (tgBytes[size_t (((bank | (voice * 8)) - 0x1000) / 2 + k)]); };
+            std::string n;
+            std::uint64_t value = 0;
+            int bits = 0;
+            if (bank == 0x1000 && b == 1)      { n = "TG.1000+0"; value = byteAt (0) | (byteAt (1) << 8); bits = 16; }
+            else if (bank == 0x1000 && b == 3) { n = "TG.pitch";  value = byteAt (2) | (byteAt (3) << 8); bits = 16; }
+            else if (bank != 0x1000 && b == 3)
+            {
+                n = bank == 0x1080 ? "TG.start" : bank == 0x1100 ? "TG.loop" : "TG.end";
+                value = byteAt (0) | (byteAt (1) << 8) | (byteAt (2) << 16) | (byteAt (3) << 24);
+                bits = 32;
+            }
+            if (bits == 0) return;            // wait for the last byte of the value
+            auto& last = lastTg[{ n, voice }];
+            if (bits == 32 && last == value + 1) return;   // the firmware writes the last byte twice
+            last = value + 1;
+            log.push_back ({ t, pc, n, voice, value, bits });
+        }
+        else if (port >= 0x1200 && port < 0x1400)
+        {
+            if (port < 0x1220) log.push_back ({ t, pc, "TG.keyOn", (port - 0x1200) / 2, v, 8 });
+            else
+            {
+                std::snprintf (name, sizeof name, "TG.%04X", port);
+                log.push_back ({ t, pc, name, -1, v, 8 });
+            }
+        }
+    };
+
+    // Stand-in for the TG "sample still playing" flags (1200+2v bit 0), read by the voice
+    // allocator: 1 from key-on until `envelopeHold` seconds later.
+    std::array<double, 16> activeUntil {};
+    if (o.envelopeHold >= 0.0)
+    {
+        auto previous = mm.onSoundWrite;
+        mm.onSoundWrite = [&, previous] (std::uint16_t port, std::uint8_t v)
+        {
+            previous (port, v);
+            if (port >= 0x1200 && port < 0x1220 && v == 1)
+                activeUntil[size_t ((port - 0x1200) / 2)] = double (mm.clock()) / kClock + o.envelopeHold;
+        };
+        mm.onSoundRead = [&] (std::uint16_t port) -> std::uint8_t
+        {
+            if (port >= 0x1200 && port < 0x1220)
+                return double (mm.clock()) / kClock < activeUntil[size_t ((port - 0x1200) / 2)] ? 1 : 0;
+            return 0;
+        };
+    }
+
+    return runMachine (o, m);
+}
+
+int cmdSoundLog (const FirmwareImage& fw, const Options& o)
+{
+    std::vector<SoundWrite> log;
+    if (! collectSoundLog (fw, o, log)) return 1;
+
+    auto keep = [&] (const SoundWrite& w) { return w.t >= o.logFrom && (o.voice < 0 || w.voice == o.voice); };
+
+    if (! o.summary)
+    {
+        for (const auto& w : log)
+        {
+            if (! keep (w)) continue;
+            std::printf ("%9.5f  %05X  %-15s %-4s = %0*llX\n", w.t, w.pc, w.reg.c_str(),
+                         w.voice < 0 ? "" : ("v" + std::to_string (w.voice)).c_str(), w.bits / 4, (unsigned long long) w.value);
+        }
+        return 0;
+    }
+
+    // Summary: one line per (register, voice).
+    struct Stat { int count = 0; std::uint64_t first = 0, last = 0, lo = ~0ull, hi = 0; double t0 = 0, t1 = 0; std::set<std::uint32_t> pcs; int bits = 8; };
+    std::map<std::pair<std::string, int>, Stat> stats;
+    for (const auto& w : log)
+    {
+        if (! keep (w) || w.reg.rfind ("MDE", 0) == 0) continue;
+        auto& s = stats[{ w.reg, w.voice }];
+        if (s.count++ == 0) { s.first = w.value; s.t0 = w.t; }
+        s.last = w.value; s.t1 = w.t; s.bits = w.bits;
+        s.lo = std::min (s.lo, w.value); s.hi = std::max (s.hi, w.value);
+        s.pcs.insert (w.pc);
+    }
+    std::printf ("%-15s %-3s %6s %9s %9s %9s %9s  %-8s %-8s  writers\n", "register", "v", "count", "first", "last", "min", "max", "t0", "t1");
+    for (const auto& [key, s] : stats)
+    {
+        std::printf ("%-15s %-3d %6d %9llX %9llX %9llX %9llX  %8.4f %8.4f ", key.first.c_str(), key.second, s.count,
+                     (unsigned long long) s.first, (unsigned long long) s.last, (unsigned long long) s.lo, (unsigned long long) s.hi, s.t0, s.t1);
+        for (auto pc : s.pcs) std::printf (" %05X", pc);
+        std::printf ("\n");
+    }
+    return 0;
+}
+
+// --- curves -------------------------------------------------------------------------------------
+// Rebuilds, per voice, the control curves computed by the firmware from the register writes:
+//   pitch  (cents relative to the sample's original rate: TG.pitch 0x1000 = x1),
+//   cutoff (VDF2.cutoff target, 0-1FFF, about 852 units per octave, H31),
+//   amp    (VDF2.amp target, linear 0-1FFF, in dB re 1FFF).
+// Writes a CSV (--out FILE.csv) and/or an SVG chart (--svg FILE.svg).
+int cmdCurves (const FirmwareImage& fw, const Options& o)
+{
+    std::vector<SoundWrite> log;
+    if (! collectSoundLog (fw, o, log)) return 1;
+
+    struct Point { double t, v; };
+    std::map<int, std::array<std::vector<Point>, 3>> voices;     // voice -> pitch, cutoff, amp
+    for (const auto& w : log)
+    {
+        if (w.t < o.logFrom || w.voice < 0 || (o.voice >= 0 && w.voice != o.voice)) continue;
+        if (w.reg == "TG.pitch" && w.value > 0)
+            voices[w.voice][0].push_back ({ w.t, 1200.0 * std::log2 (double (w.value) / 4096.0) });
+        else if (w.reg == "VDF2.cutoff")
+            voices[w.voice][1].push_back ({ w.t, double (w.value) });
+        else if (w.reg == "VDF2.amp" && w.value < 0x8000)
+            voices[w.voice][2].push_back ({ w.t, w.value > 0 ? 20.0 * std::log10 (double (w.value) / 8191.0) : -96.0 });
+    }
+    if (voices.empty()) { std::fprintf (stderr, "no voice activity\n"); return 1; }
+
+    const char* names[3] = { "pitch_cents", "cutoff", "amp_db" };
+    if (! o.outPath.empty())
+    {
+        std::FILE* f = std::fopen (o.outPath.c_str(), "w");
+        if (! f) { std::fprintf (stderr, "error: cannot write %s\n", o.outPath.c_str()); return 1; }
+        std::fprintf (f, "time,voice,curve,value\n");
+        for (const auto& [v, curves] : voices)
+            for (int c = 0; c < 3; ++c)
+                for (const auto& p : curves[size_t (c)]) std::fprintf (f, "%.5f,%d,%s,%.3f\n", p.t, v, names[c], p.v);
+        std::fclose (f);
+    }
+
+    if (! o.svgPath.empty())
+    {
+        double t0 = 1e9, t1 = 0;
+        for (const auto& [v, curves] : voices)
+            for (const auto& c : curves)
+                for (const auto& p : c) { t0 = std::min (t0, p.t); t1 = std::max (t1, p.t); }
+        t1 = std::max (t1, t0 + 0.01);
+
+        const int W = 900, H = 220, left = 70, right = 20, top = 30;
+        const char* titles[3] = { "Pitch (cents, TG.pitch re 0x1000)", "Cutoff (VDF2.cutoff, 0-1FFF)", "Amplitude (dB re 1FFF, VDF2.amp)" };
+        const char* colours[] = { "#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "#e377c2", "#17becf" };
+        std::FILE* f = std::fopen (o.svgPath.c_str(), "w");
+        if (! f) { std::fprintf (stderr, "error: cannot write %s\n", o.svgPath.c_str()); return 1; }
+        std::fprintf (f, "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' font-family='sans-serif' font-size='11'>\n"
+                         "<rect width='100%%' height='100%%' fill='white'/>\n", W, 3 * H + 30);
+        for (int c = 0; c < 3; ++c)
+        {
+            double lo = 1e9, hi = -1e9;
+            for (const auto& [v, curves] : voices)
+                for (const auto& p : curves[size_t (c)]) { lo = std::min (lo, p.v); hi = std::max (hi, p.v); }
+            if (lo > hi) { lo = 0; hi = 1; }
+            if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+            const int y0 = c * H + top, ph = H - 50, pw = W - left - right;
+            auto X = [&] (double t) { return left + (t - t0) / (t1 - t0) * pw; };
+            auto Y = [&] (double v) { return y0 + ph - (v - lo) / (hi - lo) * ph; };
+            std::fprintf (f, "<text x='%d' y='%d' font-weight='bold'>%s</text>\n", left, y0 - 8, titles[c]);
+            std::fprintf (f, "<rect x='%d' y='%d' width='%d' height='%d' fill='none' stroke='#999'/>\n", left, y0, pw, ph);
+            for (int k = 0; k <= 4; ++k)
+            {
+                const double v = lo + (hi - lo) * k / 4.0;
+                std::fprintf (f, "<text x='%d' y='%.1f' text-anchor='end'>%.0f</text>\n", left - 6, Y (v) + 4, v);
+                const double t = t0 + (t1 - t0) * k / 4.0;
+                std::fprintf (f, "<text x='%.1f' y='%d' text-anchor='middle'>%.2f s</text>\n", X (t), y0 + ph + 14, t);
+            }
+            for (const auto& [v, curves] : voices)
+            {
+                const auto& pts = curves[size_t (c)];
+                if (pts.empty()) continue;
+                std::fprintf (f, "<polyline fill='none' stroke='%s' stroke-width='1.5' points='", colours[v % 8]);
+                for (size_t k = 0; k < pts.size(); ++k)
+                {
+                    if (k > 0) std::fprintf (f, "%.1f,%.1f ", X (pts[k].t), Y (pts[k - 1].v));    // step: the chip ramps between targets
+                    std::fprintf (f, "%.1f,%.1f ", X (pts[k].t), Y (pts[k].v));
+                }
+                std::fprintf (f, "'/>\n");
+                if (c == 0) std::fprintf (f, "<text x='%d' y='%d' fill='%s'>voice %d</text>\n", W - 80 - 60 * (v % 2), 14, colours[v % 8], v);
+            }
+        }
+        std::fprintf (f, "</svg>\n");
+        std::fclose (f);
+    }
+
+    for (const auto& [v, curves] : voices)
+        std::printf ("voice %d: %zu pitch, %zu cutoff, %zu amp points\n", v, curves[0].size(), curves[1].size(), curves[2].size());
+    return 0;
+}
+
 int cmdFactoryReset (const FirmwareImage& fw, const Options& o)
 {
     std::vector<std::uint8_t> syx;
@@ -513,6 +791,8 @@ int main (int argc, char** argv)
     if (o.command == "run")     return cmdRun (fw, o);
     if (o.command == "boot")    return cmdBoot (fw, o);
     if (o.command == "factory-reset") return cmdFactoryReset (fw, o);
+    if (o.command == "soundlog") return cmdSoundLog (fw, o);
+    if (o.command == "curves")   return cmdCurves (fw, o);
     if (o.command == "analyze") return cmdAnalyze (fw, o);
     if (o.command == "xref")    return cmdXref (fw, o);
     usage();

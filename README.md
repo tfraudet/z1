@@ -39,6 +39,8 @@ $Z run     --roms roms/korgm1 --press global@3 --press page+@3.5 --lcd-changes
 $Z factory-reset --roms roms/korgm1 M1preld.syx --ram-out factory.bin   # load the factory data
 $Z run     --roms roms/korgm1 --ram-in factory.bin --note 60:100@3 --lcd
 $Z boot    --roms roms/korgm1 --clocks 80000000              # run 10 s instrumented, report I/O usage
+$Z soundlog --roms roms/korgm1 --ram-in factory.bin --note 60:100@3+1 --seconds 6 --summary   # sound chip writes
+$Z curves  --roms roms/korgm1 --ram-in factory.bin --note 60:100@3+1 --seconds 9 --from 2.99 --svg curves.svg --out curves.csv
 $Z boot    --roms roms/korgm1 --trace-io 0800-0804 --note 60@3 --seconds 3.5
 $Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing with symbols
 $Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
