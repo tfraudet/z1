@@ -9,6 +9,7 @@ project(Z1 VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # for clangd / IDE diagnostics
 
 option(Z1_BUILD_TESTS "Build unit tests" ON)
 option(Z1_BUILD_CLI   "Build the z1-cli headless tool" ON)

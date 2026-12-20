@@ -1,6 +1,9 @@
 # z1_core: the emulation core. Pure C++17, no JUCE dependency, so it can be
 # reused by the plugin, the headless z1-cli tool and the unit tests.
 add_library(z1_core STATIC
+    cpu/V30.cpp
+    cpu/V30Disasm.cpp
+    cpu/V50.cpp
     rom/Sha1.cpp
     rom/RomSet.cpp
     rom/SysexPacking.cpp)
@@ -9,5 +12,5 @@ target_include_directories(z1_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(z1_core PUBLIC cxx_std_17)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    target_compile_options(z1_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+    target_compile_options(z1_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
 endif()
