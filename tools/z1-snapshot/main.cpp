@@ -3,13 +3,14 @@
 // z1-snapshot: renders the Z1 panel off-screen to PNG files, with the LCD and
 // LEDs of a headless machine run. Used to check the UI at 100 % and 200 %.
 //
-//   z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... OUT_PREFIX
+//   z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX
 //   z1-snapshot --self-test      clicks every control and checks the commands sent
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "machine/M1Machine.h"
 #include "machine/Panel.h"
 #include "rom/RomSet.h"
+#include "ui/AboutBox.h"
 #include "ui/PanelView.h"
 
 #include <cstdio>
@@ -131,6 +132,7 @@ int main (int argc, char** argv)
 
     std::string romDir, ramFile, out;
     double seconds = 4.0;
+    bool about = false;
     std::multimap<double, std::string> presses;
     for (int i = 1; i < argc; ++i)
     {
@@ -139,6 +141,7 @@ int main (int argc, char** argv)
         if (a == "--roms") romDir = next();
         else if (a == "--ram") ramFile = next();
         else if (a == "--seconds") seconds = std::atof (next().c_str());
+        else if (a == "--about") about = true;
         else if (a == "--press")
         {
             const auto v = next();
@@ -149,7 +152,7 @@ int main (int argc, char** argv)
     }
     if (romDir.empty() || out.empty())
     {
-        std::puts ("usage: z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... OUT_PREFIX");
+        std::puts ("usage: z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX");
         return 2;
     }
 
@@ -194,7 +197,21 @@ int main (int argc, char** argv)
     z1::ui::PanelView panel;
     panel.lcd().setState (s);
     panel.setLeds (s.leds);
-    panel.setMasterVolume (0.8f);
+    panel.setMasterVolume (1.0f);
+
+    // The About box over the panel, as the SYSTEM menu shows it.
+    std::unique_ptr<z1::ui::AboutBox> aboutBox;
+    if (about)
+    {
+        z1::ui::AboutBox::Info info;
+        info.version = Z1_VERSION;
+        info.format = "Standalone";
+        info.firmware = juce::String (z1::kFirmwareRev19.name) + " OK";
+        info.romFolder = juce::File (juce::String (romDir)).getFullPathName();
+        aboutBox = std::make_unique<z1::ui::AboutBox> (info);
+        panel.addAndMakeVisible (*aboutBox);
+        aboutBox->setBounds (panel.getLocalBounds());
+    }
 
     for (const float scale : { 1.0f, 2.0f })
     {

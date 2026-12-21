@@ -131,6 +131,8 @@ void Z1Editor::showSystemMenu()
                       [this, s] { setScale (s); });
     }
     menu.addSubMenu ("Window size", size);
+    menu.addSeparator();
+    menu.addItem ("About Z1...", [this] { showAbout(); });
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
@@ -214,6 +216,22 @@ void Z1Editor::insertCard (bool readOnly)
                                else
                                    showError ("Card not inserted", error);
                            });
+}
+
+void Z1Editor::showAbout()
+{
+    // Drawn over the panel, in its coordinates, so that it follows the window scale.
+    z1::ui::AboutBox::Info info;
+    info.version = JucePlugin_VersionString;
+    info.format = juce::AudioProcessor::getWrapperTypeDescription (processor_.wrapperType);
+    info.firmware = processor_.isFirmwareLoaded() ? processor_.getRomStatus()
+                                                  : juce::String ("Firmware not loaded (SYSTEM > Select ROM folder...)");
+    info.romFolder = processor_.getRomDirectory().getFullPathName();
+    about_ = std::make_unique<z1::ui::AboutBox> (info);
+    about_->onClose = [safe = juce::Component::SafePointer<Z1Editor> (this)] { if (safe) safe->about_.reset(); };
+    panel_.addAndMakeVisible (*about_);
+    about_->setBounds (panel_.getLocalBounds());
+    about_->grabKeyboardFocus();
 }
 
 void Z1Editor::showError (const juce::String& title, const juce::String& message)

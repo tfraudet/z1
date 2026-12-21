@@ -43,6 +43,11 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override {}
 
+    /// Draws the logo block (the "Z1" lettering, the MUSIC WORKSTATION strip and the feature
+    /// list) in panel coordinates: it spans x 1264-1414, y 30-179 (also used by the About box).
+    static void paintLogo (juce::Graphics&);
+    static constexpr float kLogoLeft = 1264.0f, kLogoTop = 30.0f, kLogoRight = 1414.0f, kLogoBottom = 179.0f;
+
 private:
     /// `area` is in the coordinates of the original layout; `zoom` places it on the panel.
     struct Legend { juce::String text; juce::Rectangle<float> area; juce::Justification just; float size; juce::AffineTransform zoom {}; };
@@ -50,7 +55,6 @@ private:
     RoundKey& addRound (int code, int led, juce::Point<float> keyCentre, const juce::String& label, bool labelRight = false);
     FlatKey& addFlat (int code, juce::Rectangle<int> bounds, const juce::String& label);
     void setOctave (int lowest);
-    void paintLogo (juce::Graphics&) const;
     /// Places `c` (bounds in the original layout) through the zoom of its group.
     void place (juce::Component& c, juce::Rectangle<int> bounds, const juce::AffineTransform& zoom);
 

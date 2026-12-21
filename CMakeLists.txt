@@ -64,7 +64,8 @@ target_sources(Z1 PRIVATE
     src/ui/PanelControls.cpp
     src/ui/LcdDisplay.cpp
     src/ui/KeyboardView.cpp
-    src/ui/PanelView.cpp)
+    src/ui/PanelView.cpp
+    src/ui/AboutBox.cpp)
 
 # Own standalone application: settings in ~/Library/Application Support/Zazart/Z1.
 target_sources(Z1_Standalone PRIVATE src/plugin/Z1StandaloneApp.cpp)

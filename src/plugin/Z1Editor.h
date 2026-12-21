@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "plugin/Z1Processor.h"
+#include "ui/AboutBox.h"
 #include "ui/PanelView.h"
 
 /// Plugin window: the skeuomorphic Z1 panel, scaled to the window size (fixed ratio).
@@ -25,11 +26,13 @@ private:
     void addCardItems (juce::PopupMenu& menu);
     void insertCard (bool readOnly);
     void showError (const juce::String& title, const juce::String& message);
+    void showAbout();
     void setScale (float scale);
 
     Z1Processor& processor_;
     z1::ui::PanelView panel_;
     std::unique_ptr<juce::FileChooser> chooser_;
+    std::unique_ptr<z1::ui::AboutBox> about_;
     std::uint32_t displaySequence_ = 0;
     bool busy_ = false;          // factory reset in progress
     bool loadingShown_ = false;  // "loading the factory data" message on the LCD

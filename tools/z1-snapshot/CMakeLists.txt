@@ -5,8 +5,9 @@ target_sources(z1-snapshot PRIVATE
     ${CMAKE_SOURCE_DIR}/src/ui/PanelControls.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/LcdDisplay.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/KeyboardView.cpp
-    ${CMAKE_SOURCE_DIR}/src/ui/PanelView.cpp)
-target_compile_definitions(z1-snapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    ${CMAKE_SOURCE_DIR}/src/ui/PanelView.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/AboutBox.cpp)
+target_compile_definitions(z1-snapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 Z1_VERSION="${PROJECT_VERSION}")
 target_link_libraries(z1-snapshot
     PRIVATE z1_core juce::juce_gui_basics
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
