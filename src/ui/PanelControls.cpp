@@ -197,31 +197,66 @@ void Joystick::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
 
-    // Oval housing.
-    auto housing = b.reduced (2.0f);
-    g.setColour (juce::Colour (0x90000000));
-    g.fillEllipse (housing.translated (0.0f, 3.0f));
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1a1b1e), housing.getX(), housing.getY(),
-                                             juce::Colour (0xff050506), housing.getX(), housing.getBottom(), false));
-    g.fillEllipse (housing);
-    g.setColour (juce::Colour (0x22ffffff));
-    g.drawEllipse (housing.reduced (1.0f), 1.0f);
+    // Raised pill-shaped bezel in glossy black: convex, lit from above, with reflections on the
+    // two rounded ends.
+    const auto bezel = b.reduced (3.0f, 4.0f);
+    const float radius = bezel.getHeight() * 0.47f;
+    g.setColour (juce::Colour (0x70000000));                              // contact shadow
+    g.fillRoundedRectangle (bezel.translated (0.0f, 3.0f).expanded (1.0f), radius);
+    juce::ColourGradient dome (juce::Colour (0xff2c2d31), 0.0f, bezel.getY(), juce::Colour (0xff111214), 0.0f, bezel.getBottom(), false);
+    dome.addColour (0.25, juce::Colour (0xff16171a));
+    dome.addColour (0.70, juce::Colour (0xff0a0a0c));
+    g.setGradientFill (dome);
+    g.fillRoundedRectangle (bezel, radius);
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        juce::Path p;
+        p.addRoundedRectangle (bezel, radius);
+        g.reduceClipRegion (p);
+        const auto glint = [&] (juce::Point<float> c, float rx, float ry, juce::uint8 alpha)
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (alpha), c,
+                                                     juce::Colours::white.withAlpha ((juce::uint8) 0), c.translated (rx, 0.0f), true));
+            g.fillEllipse (juce::Rectangle<float> (2.0f * rx, 2.0f * ry).withCentre (c));
+        };
+        glint ({ bezel.getX() + radius * 0.55f, bezel.getCentreY() - radius * 0.15f }, radius * 0.75f, radius * 0.9f, 0x2a);
+        glint ({ bezel.getRight() - radius * 0.5f, bezel.getCentreY() - radius * 0.1f }, radius * 0.7f, radius * 0.85f, 0x22);
+        glint ({ bezel.getCentreX(), bezel.getY() + 4.0f }, bezel.getWidth() * 0.35f, 6.0f, 0x18);
+    }
+    g.setColour (juce::Colour (0x2effffff));
+    g.drawRoundedRectangle (bezel.reduced (0.5f), radius, 0.8f);
 
-    // Square gate with diagonal guides.
+    // Square housing: a frustum whose sloped walls go down to the opening, each wall shaded by
+    // its orientation (top in shadow, left lit).
     const auto t = travel();
-    const auto gate = t.expanded (t.getWidth() * 0.12f);
-    g.setColour (juce::Colour (0xff101113));
-    g.fillRoundedRectangle (gate, 6.0f);
-    g.setColour (juce::Colour (0x26ffffff));
-    g.drawRoundedRectangle (gate, 6.0f, 1.0f);
-    g.drawLine ({ gate.getTopLeft(), t.getTopLeft() }, 0.8f);
-    g.drawLine ({ gate.getTopRight(), t.getTopRight() }, 0.8f);
-    g.drawLine ({ gate.getBottomLeft(), t.getBottomLeft() }, 0.8f);
-    g.drawLine ({ gate.getBottomRight(), t.getBottomRight() }, 0.8f);
+    const auto frame = t.expanded (t.getWidth() * 0.16f, t.getHeight() * 0.02f);
+    const auto hole = t.reduced (t.getWidth() * 0.04f, t.getHeight() * 0.11f);
+    g.setColour (juce::Colour (0x90000000));
+    g.fillRoundedRectangle (frame.translated (0.0f, 1.5f).expanded (1.0f), 4.0f);
+    g.setColour (juce::Colour (0xff141518));
+    g.fillRoundedRectangle (frame, 4.0f);
+    const auto wall = [&] (juce::Point<float> a0, juce::Point<float> a1, juce::Point<float> b1, juce::Point<float> b0, juce::Colour c)
+    {
+        juce::Path w;
+        w.startNewSubPath (a0); w.lineTo (a1); w.lineTo (b1); w.lineTo (b0); w.closeSubPath();
+        g.setColour (c);
+        g.fillPath (w);
+    };
+    const auto in = frame.reduced (2.0f);
+    wall (in.getTopLeft(), in.getTopRight(), hole.getTopRight(), hole.getTopLeft(), juce::Colour (0xff050506));
+    wall (in.getTopLeft(), in.getBottomLeft(), hole.getBottomLeft(), hole.getTopLeft(), juce::Colour (0xff2b2c30));
+    wall (in.getTopRight(), in.getBottomRight(), hole.getBottomRight(), hole.getTopRight(), juce::Colour (0xff121315));
+    wall (in.getBottomLeft(), in.getBottomRight(), hole.getBottomRight(), hole.getBottomLeft(), juce::Colour (0xff1c1d20));
+    g.setColour (juce::Colour (0xff020203));
+    g.fillRect (hole);
+    g.setColour (juce::Colour (0x30ffffff));
+    g.drawRoundedRectangle (frame.reduced (0.5f), 4.0f, 0.8f);
+    g.setColour (juce::Colour (0x1cffffff));
+    g.drawLine (hole.getX(), hole.getBottom(), hole.getRight(), hole.getBottom(), 0.8f);
 
     // Stick.
     const juce::Point<float> c (t.getCentreX() + pos_.x * t.getWidth() * 0.5f, t.getCentreY() + pos_.y * t.getHeight() * 0.5f);
-    const float r = t.getWidth() * 0.2f;
+    const float r = t.getWidth() * 0.15f;
     g.setColour (juce::Colour (0x90000000));
     g.fillEllipse (juce::Rectangle<float> (r * 2.2f, r * 2.2f).withCentre (c.translated (r * 0.25f, r * 0.35f)));
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff55565c), c.translated (-r * 0.6f, -r * 0.6f),
