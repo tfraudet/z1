@@ -5,6 +5,7 @@
 //
 //   z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX
 //   z1-snapshot --self-test      clicks every control and checks the commands sent
+//   z1-snapshot --icon FILE.png  writes the application icon (1024 x 1024)
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "machine/M1Machine.h"
@@ -123,12 +124,59 @@ int selfTest()
     return failures == 0 ? 0 : 1;
 }
 
+/// Application icon (1024 x 1024, transparent margin as in the macOS icon grid), flat design:
+/// the panel's light grey "Z1" lettering and its strip on a plain chassis-grey tile.
+int writeIcon (const std::string& path)
+{
+    constexpr int size = 1024;
+    juce::Image img (juce::Image::ARGB, size, size, true);
+    juce::Graphics g (img);
+
+    const auto tile = juce::Rectangle<float> (100.0f, 100.0f, 824.0f, 824.0f);
+    const float radius = 185.0f;
+    // Flat tile in the panel's chassis grey: no gradient, shadow or outline.
+    g.setColour (z1::ui::colours::chassisTop);
+    g.fillRoundedRectangle (tile, radius);
+
+    // Lettering, scaled to 52 % of the tile width, slightly above the centre.
+    auto z1 = z1::ui::PanelView::logoLettering();
+    // Exact extent of the curves (Path::getBounds includes the control points).
+    juce::Rectangle<float> b;
+    for (juce::PathFlatteningIterator it (z1, {}, 0.01f); it.next();)
+        b = b.isEmpty() ? juce::Rectangle<float> (it.x2, it.y2, 0.001f, 0.001f) : b.getUnion ({ it.x2, it.y2, 0.001f, 0.001f });
+    const float scale = tile.getWidth() * 0.52f / b.getWidth();
+    const float w = b.getWidth() * scale, h = b.getHeight() * scale;
+    const float x = tile.getCentreX() - w * 0.5f, y = tile.getY() + tile.getHeight() * 0.22f;
+    z1.applyTransform (juce::AffineTransform::translation (-b.getX(), -b.getY()).scaled (scale).translated (x, y));
+    g.setColour (juce::Colour (0xffb2b6bd));
+    g.fillPath (z1);
+
+    // Strip under the lettering: grey band, blue square, white square (same proportions).
+    const float stripH = h * 17.0f / 72.0f, sq = stripH * 22.0f / 17.0f;
+    const juce::Rectangle<float> strip (x, y + h + h * 0.22f, w, stripH);
+    g.setColour (juce::Colour (0xffb2b6bd));
+    g.fillRect (strip.withWidth (w - 2.0f * sq));
+    g.setColour (juce::Colour (0xff5a96e0));
+    g.fillRect (strip.withLeft (strip.getRight() - 2.0f * sq).withWidth (sq));
+    g.setColour (juce::Colour (0xffdfe6ee));
+    g.fillRect (strip.withLeft (strip.getRight() - sq));
+
+    const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (path)));
+    file.deleteFile();
+    juce::FileOutputStream stream (file);
+    juce::PNGImageFormat png;
+    if (! stream.openedOk() || ! png.writeImageToStream (img, stream)) { std::fprintf (stderr, "error: cannot write %s\n", path.c_str()); return 1; }
+    std::printf ("%s (%dx%d)\n", file.getFullPathName().toRawUTF8(), size, size);
+    return 0;
+}
+
 } // namespace
 
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc == 2 && std::string (argv[1]) == "--self-test") return selfTest();
+    if (argc == 3 && std::string (argv[1]) == "--icon") return writeIcon (argv[2]);
 
     std::string romDir, ramFile, out;
     double seconds = 4.0;
