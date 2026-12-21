@@ -1,0 +1,17 @@
+{
+  "name": "z1-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@iconify-json/fa6-brands": "^1.2.0",
+    "@iconify-json/fa6-solid": "^1.2.0",
+    "astro": "^5.16.0",
+    "astro-icon": "^1.1.5"
+  }
+}

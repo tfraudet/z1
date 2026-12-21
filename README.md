@@ -10,6 +10,8 @@ The real firmware runs on an emulated NEC V50 CPU. The sound chips are modelled 
 
 Korg and M1 are trademarks of Korg Inc. Z1 is an independent personal project. It is not affiliated with, endorsed by, or sponsored by Korg Inc.
 
+The bilingual static website is maintained in [`website/`](website/README.md).
+
 ## Build the VST, AU and Standalone app
 
 Dependencies :
