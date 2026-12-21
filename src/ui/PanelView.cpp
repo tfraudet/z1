@@ -10,7 +10,21 @@ namespace {
 using machine::switchCode;
 namespace m = machine;
 
-constexpr float kKeyD = 17.0f;                         // round key diameter
+constexpr float kKeyD = 17.0f;                         // round key diameter (before zoom)
+
+// Upper panel: each group of controls is laid out in its original coordinates and enlarged by
+// kUiZoom about its top left corner `o`, which lands at `n` on the panel.
+constexpr float kUiZoom = 1.2f;
+juce::AffineTransform zoom (float ox, float oy, float nx, float ny)
+{
+    return juce::AffineTransform::translation (-ox, -oy).scaled (kUiZoom).translated (nx, ny);
+}
+const auto kZoomSystem = zoom (40, 34, 78.0f - 29.0f * kUiZoom, 26);   // centred above MASTER VOLUME
+const auto kZoomMaster = zoom (135, 104, 30, 80);
+const auto kZoomModes  = zoom (330, 124, 160, 96);
+const auto kZoomLcd    = zoom (440, 124, 310, 96);
+const auto kZoomRight  = zoom (1095, 124, 1100, 96);                    // numeric pad and sequencer keys
+const auto kZoomCard   = zoom (1096, 52, 1100, 44);
 const juce::Rectangle<float> kLcdWindow { 440, 124, 640, 140 };
 // Lower section: end cheeks, joystick platform, keyboard, and the rounded front lip.
 constexpr float kLowerTop = 310.0f;                    // bottom edge of the upper panel
@@ -43,16 +57,16 @@ PanelView::PanelView()
 
     // ---- MASTER VOLUME and SYSTEM ----
     addAndMakeVisible (masterVolume_);
-    masterVolume_.setBounds (160, 132, 30, 112);
+    place (masterVolume_, { 160, 132, 30, 112 }, kZoomMaster);
     masterVolume_.onChange = [this] (float v) { if (onMasterVolume) onMasterVolume (v); };
     masterVolume_.onDragStart = [this] { masterDragging_ = true; if (onMasterGestureStart) onMasterGestureStart(); };
     masterVolume_.onDragEnd = [this] { masterDragging_ = false; if (onMasterGestureEnd) onMasterGestureEnd(); };
-    legends_.push_back ({ "MASTER\nVOLUME", { 135, 104, 80, 22 }, juce::Justification::centredBottom, 8.0f });
+    legends_.push_back ({ "MASTER\nVOLUME", { 135, 104, 80, 22 }, juce::Justification::centredBottom, 8.0f, kZoomMaster });
 
     addAndMakeVisible (systemKey_);
-    systemKey_.setBounds (52, 48, 34, 12);
+    place (systemKey_, { 52, 48, 34, 12 }, kZoomSystem);
     systemKey_.onPress = [this] (int, bool down) { if (! down && onSystem) onSystem(); };
-    legends_.push_back ({ "SYSTEM", { 40, 34, 58, 10 }, juce::Justification::centred, 7.0f });
+    legends_.push_back ({ "SYSTEM", { 40, 34, 58, 10 }, juce::Justification::centred, 7.0f, kZoomSystem });
 
     // ---- mode keys: two columns, LED on the left of each key ----
     const struct { const char* name; const char* label; int led; int col, row; } modes[] = {
@@ -61,23 +75,25 @@ PanelView::PanelView()
         { "prog", "PROG", m::LedProg, 0, 2 },     { "edit-prog", "EDIT PROG", m::LedEditProg, 1, 2 },
         { "seq", "SEQ", m::LedSeq, 0, 3 },        { "global", "GLOBAL", m::LedGlobal, 1, 3 },
     };
+    zoom_ = kZoomModes;
     for (const auto& k : modes)
         addRound (switchCode (k.name), k.led, { 356.0f + 52.0f * float (k.col), 150.0f + 33.0f * float (k.row) }, k.label);
 
     // ---- LCD window ----
+    zoom_ = kZoomLcd;
     addAndMakeVisible (value_);
-    value_.setBounds (452, 146, 26, 108);
+    place (value_, { 452, 146, 26, 108 }, zoom_);
     value_.setValue (0.0f);
     value_.onChange = [this] (float v) { if (onValue) onValue (v); };
     value_.onDragStart = [this] { valueDragging_ = true; if (onValueGestureStart) onValueGestureStart(); };
     value_.onDragEnd = [this] { valueDragging_ = false; if (onValueGestureEnd) onValueGestureEnd(); };
-    legends_.push_back ({ "VALUE", { 445, 130, 40, 10 }, juce::Justification::centred, 7.0f });
+    legends_.push_back ({ "VALUE", { 445, 130, 40, 10 }, juce::Justification::centred, 7.0f, zoom_ });
 
     addFlat (switchCode ("up"), { 488, 152, 36, 18 }, "UP");
     addFlat (switchCode ("down"), { 488, 196, 36, 18 }, "DOWN");
 
     addAndMakeVisible (lcd_);
-    lcd_.setBounds (546, 138, 466, 66);
+    place (lcd_, { 546, 138, 466, 66 }, zoom_);
 
     const char* cursor[] = { "a", "b", "c", "d", "e", "f", "g", "h" };
     for (int i = 0; i < 8; ++i)
@@ -85,12 +101,13 @@ PanelView::PanelView()
         const int w = 466 / 8;
         addFlat (switchCode (cursor[i]), { 546 + i * w + 3, 228, w - 6, 12 }, juce::String::charToString (juce::juce_wchar ('A' + i)));
     }
-    legends_.push_back ({ "CURSOR POSITION", { 546, 244, 466, 10 }, juce::Justification::centred, 7.0f });
+    legends_.push_back ({ "CURSOR POSITION", { 546, 244, 466, 10 }, juce::Justification::centred, 7.0f, zoom_ });
 
     addFlat (switchCode ("page+"), { 1026, 152, 42, 18 }, "PAGE +");
     addFlat (switchCode ("page-"), { 1026, 196, 42, 18 }, "PAGE " + juce::String::charToString (juce::juce_wchar (0x2212)));
 
     // ---- numeric pad, BANK HOLD, COMPARE ----
+    zoom_ = kZoomRight;
     const char* pad[4][3] = { { "7", "8", "9" }, { "4", "5", "6" }, { "1", "2", "3" }, { "bank-hold", "0", "compare" } };
     const char* padLabel[4][3] = { { "7", "8", "9" }, { "4", "5", "6" }, { "1", "2", "3" }, { "BANK HOLD", "0", "COMPARE" } };
     for (int r = 0; r < 4; ++r)
@@ -108,10 +125,11 @@ PanelView::PanelView()
 
     // ---- card slot ----
     addAndMakeVisible (cardSlot_);
-    cardSlot_.setBounds (1096, 52, 104, 26);
+    place (cardSlot_, { 1096, 52, 104, 26 }, kZoomCard);
     cardSlot_.onClick = [this] { if (onCardSlot) onCardSlot(); };
 
-    // ---- joystick and octave keys on the left platform ----
+    // ---- joystick and octave keys on the left platform (not zoomed) ----
+    zoom_ = {};
     addAndMakeVisible (joystick_);
     joystick_.setBounds (65, 334, 180, 120);
     joystick_.onMove = [this] (float x, float y) { if (onJoystick) onJoystick (x, y); };
@@ -140,14 +158,14 @@ RoundKey& PanelView::addRound (int code, int led, juce::Point<float> c, const ju
     const float w = led >= 0 ? kKeyD / 0.62f : kKeyD + 4.0f;
     // Keys with an LED extend to the left of the key centre.
     const float right = c.x + kKeyD * 0.5f + (led >= 0 ? 0.0f : 2.0f);
-    key->setBounds (juce::Rectangle<float> (right - w, c.y - kKeyD * 0.5f - 1.0f, w, kKeyD + 2.0f).getSmallestIntegerContainer());
+    place (*key, juce::Rectangle<float> (right - w, c.y - kKeyD * 0.5f - 1.0f, w, kKeyD + 2.0f).getSmallestIntegerContainer(), zoom_);
     key->onPress = [this] (int k, bool down) { if (onSwitch) onSwitch (k, down); };
     addAndMakeVisible (*key);
 
     if (labelRight)
-        legends_.push_back ({ label, { c.x + kKeyD * 0.5f + 5.0f, c.y - 5.0f, 70.0f, 10.0f }, juce::Justification::centredLeft, 7.0f });
+        legends_.push_back ({ label, { c.x + kKeyD * 0.5f + 5.0f, c.y - 5.0f, 70.0f, 10.0f }, juce::Justification::centredLeft, 7.0f, zoom_ });
     else
-        legends_.push_back ({ label, { c.x - 40.0f, c.y - kKeyD * 0.5f - 12.0f, 80.0f, 10.0f }, juce::Justification::centred, 7.0f });
+        legends_.push_back ({ label, { c.x - 40.0f, c.y - kKeyD * 0.5f - 12.0f, 80.0f, 10.0f }, juce::Justification::centred, 7.0f, zoom_ });
 
     if (led >= 0) ledKeys_.push_back ({ key.get(), led });
     roundKeys_.push_back (std::move (key));
@@ -157,13 +175,21 @@ RoundKey& PanelView::addRound (int code, int led, juce::Point<float> c, const ju
 FlatKey& PanelView::addFlat (int code, juce::Rectangle<int> bounds, const juce::String& label)
 {
     auto key = std::make_unique<FlatKey> (code);
-    key->setBounds (bounds);
+    place (*key, bounds, zoom_);
     key->onPress = [this] (int k, bool down) { if (onSwitch) onSwitch (k, down); };
     addAndMakeVisible (*key);
     legends_.push_back ({ label, bounds.toFloat().withY (float (bounds.getY()) - 12.0f).withHeight (10.0f).expanded (10.0f, 0.0f),
-                          juce::Justification::centred, 7.0f });
+                          juce::Justification::centred, 7.0f, zoom_ });
     flatKeys_.push_back (std::move (key));
     return *flatKeys_.back();
+}
+
+void PanelView::place (juce::Component& c, juce::Rectangle<int> bounds, const juce::AffineTransform& t)
+{
+    // The control keeps its original size and is drawn through the zoom: everything it paints
+    // (strokes, fonts) scales with it, and mouse positions are mapped back by JUCE.
+    c.setBounds (bounds);
+    c.setTransform (t);
 }
 
 void PanelView::setLeds (std::uint16_t leds)
@@ -303,42 +329,52 @@ void PanelView::paint (juce::Graphics& g)
     g.drawText (juce::String::charToString (juce::juce_wchar (0x2212)), octaveDown_.getBounds().toFloat().translated (0.0f, 13.0f), juce::Justification::centred);
     g.drawText ("+", octaveUp_.getBounds().toFloat().translated (0.0f, 13.0f), juce::Justification::centred);
 
-    // ---- LCD window: black bezel with a bevel ----
-    g.setColour (juce::Colour (0x80000000));
-    g.fillRoundedRectangle (kLcdWindow.translated (0.0f, 2.0f), 5.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff08090a), kLcdWindow.getX(), kLcdWindow.getY(),
-                                             juce::Colour (0xff141518), kLcdWindow.getX(), kLcdWindow.getBottom(), false));
-    g.fillRoundedRectangle (kLcdWindow, 5.0f);
-    g.setColour (juce::Colour (0x30ffffff));
-    g.drawRoundedRectangle (kLcdWindow.reduced (0.5f), 5.0f, 1.0f);
-    // Recess around the LCD glass.
-    const auto glass = lcd_.getBounds().toFloat();
-    g.setColour (juce::Colour (0xff000000));
-    g.fillRect (glass.expanded (4.0f));
-    g.setColour (juce::Colour (0x24ffffff));
-    g.drawRect (glass.expanded (4.5f), 0.8f);
-    // UP / DOWN arrows.
+    // ---- LCD window: black bezel with a bevel (original layout, zoomed) ----
     {
-        juce::Path up, down;
-        up.addTriangle (529.0f, 165.0f, 533.0f, 157.0f, 537.0f, 165.0f);
-        down.addTriangle (529.0f, 201.0f, 533.0f, 209.0f, 537.0f, 201.0f);
-        g.setColour (colours::legend);
-        g.strokePath (up, juce::PathStrokeType (0.8f));
-        g.strokePath (down, juce::PathStrokeType (0.8f));
+        juce::Graphics::ScopedSaveState zoomed (g);
+        g.addTransform (kZoomLcd);
+        g.setColour (juce::Colour (0x80000000));
+        g.fillRoundedRectangle (kLcdWindow.translated (0.0f, 2.0f), 5.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff08090a), kLcdWindow.getX(), kLcdWindow.getY(),
+                                                 juce::Colour (0xff141518), kLcdWindow.getX(), kLcdWindow.getBottom(), false));
+        g.fillRoundedRectangle (kLcdWindow, 5.0f);
+        g.setColour (juce::Colour (0x30ffffff));
+        g.drawRoundedRectangle (kLcdWindow.reduced (0.5f), 5.0f, 1.0f);
+        // Recess around the LCD glass.
+        const auto glass = lcd_.getBounds().toFloat();
+        g.setColour (juce::Colour (0xff000000));
+        g.fillRect (glass.expanded (4.0f));
+        g.setColour (juce::Colour (0x24ffffff));
+        g.drawRect (glass.expanded (4.5f), 0.8f);
+        // UP / DOWN arrows.
+        {
+            juce::Path up, down;
+            up.addTriangle (529.0f, 165.0f, 533.0f, 157.0f, 537.0f, 165.0f);
+            down.addTriangle (529.0f, 201.0f, 533.0f, 209.0f, 537.0f, 201.0f);
+            g.setColour (colours::legend);
+            g.strokePath (up, juce::PathStrokeType (0.8f));
+            g.strokePath (down, juce::PathStrokeType (0.8f));
+        }
     }
 
     // ---- SEQ bracket next to REC / START/STOP ----
-    g.setColour (colours::legend);
-    g.drawLine (1290.0f, 212.0f, 1300.0f, 212.0f, 0.8f);
-    g.drawLine (1300.0f, 212.0f, 1300.0f, 245.0f, 0.8f);
-    g.drawLine (1288.0f, 245.0f, 1300.0f, 245.0f, 0.8f);
-    g.drawLine (1300.0f, 228.5f, 1306.0f, 228.5f, 0.8f);
-    g.setFont (legendFont (7.0f));
-    g.drawText ("SEQ", juce::Rectangle<float> (1308.0f, 224.0f, 30.0f, 10.0f), juce::Justification::centredLeft);
+    {
+        juce::Graphics::ScopedSaveState zoomed (g);
+        g.addTransform (kZoomRight);
+        g.setColour (colours::legend);
+        g.drawLine (1290.0f, 212.0f, 1300.0f, 212.0f, 0.8f);
+        g.drawLine (1300.0f, 212.0f, 1300.0f, 245.0f, 0.8f);
+        g.drawLine (1288.0f, 245.0f, 1300.0f, 245.0f, 0.8f);
+        g.drawLine (1300.0f, 228.5f, 1306.0f, 228.5f, 0.8f);
+        g.setFont (legendFont (7.0f));
+        g.drawText ("SEQ", juce::Rectangle<float> (1308.0f, 224.0f, 30.0f, 10.0f), juce::Justification::centredLeft);
+    }
 
     // ---- legends ----
     for (const auto& l : legends_)
     {
+        juce::Graphics::ScopedSaveState zoomed (g);
+        g.addTransform (l.zoom);
         g.setColour (colours::legend);
         g.setFont (legendFont (l.size));
         if (l.text.containsChar ('\n'))

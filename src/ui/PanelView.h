@@ -44,12 +44,15 @@ public:
     void resized() override {}
 
 private:
-    struct Legend { juce::String text; juce::Rectangle<float> area; juce::Justification just; float size; };
+    /// `area` is in the coordinates of the original layout; `zoom` places it on the panel.
+    struct Legend { juce::String text; juce::Rectangle<float> area; juce::Justification just; float size; juce::AffineTransform zoom {}; };
 
     RoundKey& addRound (int code, int led, juce::Point<float> keyCentre, const juce::String& label, bool labelRight = false);
     FlatKey& addFlat (int code, juce::Rectangle<int> bounds, const juce::String& label);
     void setOctave (int lowest);
     void paintLogo (juce::Graphics&) const;
+    /// Places `c` (bounds in the original layout) through the zoom of its group.
+    void place (juce::Component& c, juce::Rectangle<int> bounds, const juce::AffineTransform& zoom);
 
     LcdDisplay lcd_;
     Fader masterVolume_, value_;
@@ -61,6 +64,7 @@ private:
     std::vector<std::unique_ptr<FlatKey>> flatKeys_;
     std::vector<std::pair<RoundKey*, int>> ledKeys_;
     std::vector<Legend> legends_;
+    juce::AffineTransform zoom_;        // zoom of the group being built (addRound / addFlat)
     juce::Image texture_;
     bool masterDragging_ = false, valueDragging_ = false;
 };
