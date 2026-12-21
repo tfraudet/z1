@@ -386,7 +386,7 @@ void PanelView::paint (juce::Graphics& g)
     paintLogo (g);
 }
 
-void PanelView::paintLogo (juce::Graphics& g) const
+void PanelView::paintLogo (juce::Graphics& g)
 {
     // Logo block in the top right corner: solid light grey "Z1", the description
     // strip (grey / blue / white) and the feature list. Nothing else is printed there.
