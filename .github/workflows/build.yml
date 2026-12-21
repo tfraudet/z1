@@ -23,10 +23,10 @@ permissions:
 jobs:
   macos:
     name: macOS (universal)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Ninja
         run: command -v ninja || brew install ninja
@@ -68,7 +68,7 @@ jobs:
           cp build/Z1-$VERSION.pkg dist/Z1-$VERSION-macOS.pkg
           ls -l dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Z1-macOS
           path: dist/*
@@ -79,7 +79,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
@@ -100,7 +100,7 @@ jobs:
           Compress-Archive -Path "$art/Standalone/Z1.exe" -DestinationPath "dist/Z1-$version-Windows-Standalone.zip"
           Get-ChildItem dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Z1-Windows
           path: dist/*
@@ -114,12 +114,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
