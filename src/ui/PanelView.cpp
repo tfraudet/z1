@@ -482,8 +482,20 @@ void PanelView::paintLogo (juce::Graphics& g)
     g.setColour (grey);
     g.fillPath (logo);
 
-    // Strip: grey band with white lettering, then a blue and a white square.
-    const float stripW = 150.0f, stripH = 17.0f, sq = 22.0f;
+    // Strip: grey band with white lettering, then a blue and a white square. As on the
+    // instrument, the band starts so that the K of WORKSTATION lines up with the left edge of
+    // the Z (exact extent of the curves: Path::getBounds includes the control points).
+    float zLeft = right;
+    for (juce::PathFlatteningIterator it (logo, {}, 0.01f); it.next();) zLeft = juce::jmin (zLeft, it.x2);
+    const auto font = legendFont (8.0f);
+    const float indent = 6.0f;
+    juce::GlyphArrangement text;
+    text.addLineOfText (font, "MUSIC WORKSTATION", 0.0f, 0.0f);
+    float kOffset = 0.0f;
+    for (int i = 0; i < text.getNumGlyphs(); ++i)
+        if (text.getGlyph (i).getCharacter() == 'K') { kOffset = text.getGlyph (i).getLeft(); break; }
+    const float stripH = 17.0f, sq = 22.0f;
+    const float stripW = right - (zLeft - kOffset - indent);
     const juce::Rectangle<float> strip (right - stripW, y0 + h + 16.0f, stripW, stripH);
     g.setColour (juce::Colour (0xffdfe6ee));
     g.fillRect (strip.withLeft (strip.getRight() - sq));
@@ -493,12 +505,12 @@ void PanelView::paintLogo (juce::Graphics& g)
     g.setColour (grey);
     g.fillRect (band);
     g.setColour (juce::Colour (0xfff7f8fa));
-    g.setFont (legendFont (8.0f));
-    g.drawText ("MUSIC WORKSTATION", band.withTrimmedLeft (6.0f), juce::Justification::centredLeft);
+    text.moveRangeOfGlyphs (0, -1, band.getX() + indent, band.getCentreY() + (font.getAscent() - font.getDescent()) * 0.5f);
+    text.draw (g);
 
     g.setColour (colours::legend);
     g.setFont (legendFont (6.5f));
-    const char* lines[] = { "PCM SYNTHESIS SYSTEM", "DIGITAL FILTER", "MULTI DIGITAL EFFECTS", "8 TRACK SEQUENCER" };
+    const char* lines[] = { "AI SYNTHESIS SYSTEM", "VARIABLE DIGITAL FILTER", "MULTI DIGITAL EFFECTS", "8 TRACK SEQUENCER" };
     for (int i = 0; i < 4; ++i)
         g.drawText (lines[i], juce::Rectangle<float> (right - stripW, strip.getBottom() + 9.0f + 9.0f * float (i), stripW, 8.0f),
                     juce::Justification::centredRight);
