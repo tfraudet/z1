@@ -29,10 +29,12 @@ FetchContent_Declare(nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(nlohmann_json)
-find_package(ZLIB REQUIRED)
+find_package(ZLIB)    # the test files are gzipped; without zlib (e.g. Windows) the runner is not built
 
-add_executable(v30_singlestep v30_singlestep.cpp)
-target_link_libraries(v30_singlestep PRIVATE z1_core nlohmann_json::nlohmann_json ZLIB::ZLIB)
+if(ZLIB_FOUND)
+    add_executable(v30_singlestep v30_singlestep.cpp)
+    target_link_libraries(v30_singlestep PRIVATE z1_core nlohmann_json::nlohmann_json ZLIB::ZLIB)
+endif()
 
 set(Z1_SST_DIR "${CMAKE_SOURCE_DIR}/third_party/SingleStepTests/v20/v1_native"
     CACHE PATH "SingleStepTests V20 v1_native directory (tools/fetch-singlestep.sh)")
@@ -41,7 +43,7 @@ include(CTest)
 include(Catch)
 catch_discover_tests(z1_tests)
 
-if(EXISTS "${Z1_SST_DIR}/metadata.json")
+if(ZLIB_FOUND AND EXISTS "${Z1_SST_DIR}/metadata.json")
     add_test(NAME v30_singlestep COMMAND v30_singlestep "${Z1_SST_DIR}")
     set_tests_properties(v30_singlestep PROPERTIES LABELS "slow;cpu" TIMEOUT 1800)
 else()

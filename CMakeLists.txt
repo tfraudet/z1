@@ -11,6 +11,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # for clangd / IDE diagnostics
 
+if(MSVC)
+    # M_PI in <cmath>, sources in UTF-8 (comments and strings), large translation units.
+    add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
+    add_compile_options(/utf-8 /bigobj)
+endif()
+
 option(Z1_BUILD_TESTS "Build unit tests" ON)
 option(Z1_BUILD_CLI   "Build the z1-cli headless tool" ON)
 

@@ -1,6 +1,8 @@
 # Z1 Music Workstation
 
-Low-level emulator of a late-1980s PCM workstation (firmware rev 19), as a **VST3**, **AU** and **Standalone** app for macOS (universal binary arm64 + x86_64).
+[![Build](https://github.com/tfraudet/z1/actions/workflows/build.yml/badge.svg)](https://github.com/tfraudet/z1/actions/workflows/build.yml)
+
+Low-level emulator of a late-1980s PCM workstation (firmware rev 19), as a **VST3**, **AU** and **Standalone** app for macOS (universal binary arm64 + x86_64), and as **VST3** and **Standalone** for Windows (x64).
 
 The real firmware runs on an emulated NEC V50 CPU. The sound chips are modelled from the register writes the firmware makes. See [`doc/PLAN_DE_TRAVAIL.md`](doc/PLAN_DE_TRAVAIL.md) for the work plan and current progress.
 
@@ -15,6 +17,8 @@ Requirements: Xcode command line tools, CMake ≥ 3.22, Ninja. JUCE 9.0.5 and Ca
 ```
 
 Artefacts: `build/Z1_artefacts/<Config>/{VST3,AU,Standalone}`.
+
+**Continuous integration** (`.github/workflows/build.yml`): each push to `main` and each pull request builds macOS (universal) and Windows (x64), runs the tests and keeps the binaries as workflow artifacts. Tests that need the ROMs are skipped there. Pushing a `v*` tag also attaches the binaries and the `.pkg` to a GitHub release. On Windows, build with `cmake -S . -B build -A x64` then `cmake --build build --config Release`.
 
 `tools/make-pkg.sh` builds an installer, `build/Z1-<version>.pkg`. It installs the VST3 and AU plug-ins in `/Library/Audio/Plug-Ins` and the app in `/Applications`, and each part can be deselected. The package is not signed: on first opening, macOS asks for confirmation (right-click > Open).
 
