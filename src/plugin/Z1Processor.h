@@ -148,8 +148,11 @@ private:
     // Sound chips (31.25 kHz) -> host rate. Sized in prepareToPlay; the host block is
     // processed in slices of at most kMaxSlice samples so that nothing allocates.
     static constexpr int kMaxSlice = 1024;
-    // DAC full scale (±1) = 0 dBFS in the host, before MASTER VOLUME.
-    static constexpr float kOutputGain = 1.0f;
+    // Line output level: DAC full scale (±1) = +6 dBFS in the host, before MASTER VOLUME. The
+    // instrument keeps a large headroom at the DAC (H51): a 4-note chord peaks around -14 dBFS
+    // there. The gain after the DAC is analog and has no reference, so it is set for usual
+    // plug-in levels; only the loudest programs with many voices go over 0 dBFS (float, no clip).
+    static constexpr float kOutputGain = 2.0f;
     double ratio_ = 1.0;                                // sound chip samples per host sample
     std::array<std::vector<float>, z1::sound::SoundChips::kBuses> buses_;
     std::array<std::vector<float>, 4> fifo_;            // outputs 1-4 waiting for the resampler
