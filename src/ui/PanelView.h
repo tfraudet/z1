@@ -44,7 +44,7 @@ public:
     void resized() override {}
 
     /// Draws the logo block (the "Z1" lettering, the MUSIC WORKSTATION strip and the feature
-    /// list) in panel coordinates: it spans x 1264-1414, y 30-179 (also used by the About box).
+    /// list) in panel coordinates: it spans about x 1264-1414, y 30-179 (also used by the About box).
     static void paintLogo (juce::Graphics&);
     static constexpr float kLogoLeft = 1264.0f, kLogoTop = 30.0f, kLogoRight = 1414.0f, kLogoBottom = 179.0f;
     /// The "Z1" lettering alone, in panel coordinates (right edge kLogoRight, top kLogoTop,
