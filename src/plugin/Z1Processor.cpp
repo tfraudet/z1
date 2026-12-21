@@ -30,7 +30,7 @@ Z1Processor::Z1Processor()
         romDirectory_ = defaultRomDirectory();
 
     addParameter (masterVolume_ = new juce::AudioParameterFloat (juce::ParameterID { "master", 1 }, "Master Volume",
-                                                                  juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f));
+                                                                  juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f));
     addParameter (joystickX_ = new juce::AudioParameterFloat (juce::ParameterID { "joystickX", 1 }, "Joystick X (Pitch)",
                                                                juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
     addParameter (joystickY_ = new juce::AudioParameterFloat (juce::ParameterID { "joystickY", 1 }, "Joystick Y (Mod)",
