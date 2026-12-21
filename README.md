@@ -66,7 +66,7 @@ $Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
 $Z compare --roms roms/korgm1 --ram-in factory.bin --prog 12 --ref "12 Piano 16'.wav"   # vs a recording
 ```
 
-`compare` analyses a recording of one of the 100 factory programs, which usually plays an unknown phrase. Z1 then plays the same program over a scale in the same register. The tool compares level-independent features: the spectral envelope (1/3-octave bands smoothed over one octave), its tilt and centroid, and the tuning. `tools/compare-refs.sh DIR` runs it on every `NN <name>.mp3` in a folder (decoded with `afconvert`) and writes `build/compare/report.csv`.
+`compare` analyses a recording of one of the 100 factory programs, which usually plays an unknown phrase. It finds the main notes of the phrase by harmonic salience (polyphony allowed). It measures the program's octave on a test note, since a 16' program sounds an octave below the key. Z1 then plays those notes on the same program. The tool compares level-independent features: the spectral envelope (1/3-octave bands smoothed over one octave), its tilt and centroid, and the tuning. `tools/compare-refs.sh DIR` runs it on every `NN <name>.mp3` in a folder (decoded with `afconvert`) and writes `build/compare/report.csv`.
 
 `z1-snapshot` renders the panel off-screen (PNG at 100 % and 200 %) after a headless run, and `z1-snapshot --self-test` clicks every control (also run by `ctest`):
 

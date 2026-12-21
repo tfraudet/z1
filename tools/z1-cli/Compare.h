@@ -4,7 +4,7 @@
 //
 // The public demo recordings of the factory programs are musical phrases with unknown notes,
 // velocities and gain (and lossy encoding), so only robust, level-independent features are
-// compared: the register and tuning of the pitched notes, the long-term spectrum in 1/3-octave
+// compared: the tuning of the notes (found by harmonic salience, polyphony allowed), the long-term spectrum in 1/3-octave
 // bands (normalised to the total energy), its tilt and its centroid.
 #pragma once
 
@@ -26,10 +26,11 @@ struct Analysis
     std::array<double, kBands> bands {};              // dB relative to the total band energy
     double tiltDbPerOctave = 0.0;                     // least-squares slope of `bands`
     double centroidHz = 0.0;                          // spectral centroid
-    double voicedRatio = 0.0;                         // share of active frames with a clear pitch
-    double medianNote = 0.0;                          // MIDI note (fractional) of the pitched frames
+    std::vector<int> notes;                           // main notes (MIDI 36-96), ascending, up to 12
+    double medianNote = 0.0;                          // register: median of the detected notes
+    int tuningFrames = 0;                             // frames with a clear strongest note
     double tuningCents = 0.0;                         // median deviation from equal temperament
-    bool pitched() const noexcept { return voicedRatio >= 0.25; }
+    bool pitched() const noexcept { return tuningFrames >= 20; }
 };
 
 Analysis analyse (const std::vector<float>& mono, int rate);
