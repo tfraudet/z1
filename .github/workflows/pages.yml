@@ -9,9 +9,8 @@ on:
       - "assets/icon.png"
       - ".github/workflows/pages.yml"
   release:
-    types: [published]
+    types: [published, edited, deleted]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
@@ -23,15 +22,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A release event runs from the release tag. Re-dispatch the workflow on
+  # main because the github-pages environment is configured to deploy from main.
+  on-release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Rebuild the site from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: lts/*
           cache: npm
           cache-dependency-path: website/package-lock.json
       - run: npm ci
@@ -42,8 +55,8 @@ jobs:
         working-directory: website
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: website/dist
 
@@ -55,4 +68,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
