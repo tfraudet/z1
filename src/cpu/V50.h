@@ -65,8 +65,14 @@ public:
     void write (int reg, std::uint8_t v);   // reg 0..2 counters, 3 control
     std::uint8_t read (int reg);
 
-    /// Advances every counter by `ticks` counter clocks.
+    /// Advances every counter by `ticks` counter clocks. Clocks that only decrement a counter
+    /// are applied in bulk; the result is identical to tickExact().
     void tick (int ticks);
+    /// Reference implementation, one clock at a time (used by the tests).
+    void tickExact (int ticks);
+    /// Number of upcoming clocks that change nothing but the counters' values (no OUT change,
+    /// no reload): the owner may defer them and apply them later in one tick() call.
+    int quietClocks() const noexcept;
 
     bool out (int ch) const noexcept { return c_[std::size_t (ch)].out; }
     /// Programmed reload value of a counter (0 means 65536, or 10000 in BCD).
@@ -74,6 +80,9 @@ public:
     int mode (int ch) const noexcept { return c_[std::size_t (ch)].mode; }
 
     void setOutCallback (OutCallback cb) { onOut_ = std::move (cb); }
+    /// A counter whose OUT edges nobody observes (only its final state matters) is advanced
+    /// arithmetically in modes 2 and 3, whatever the number of clocks.
+    void setEdgesObserved (int ch, bool observed) { observed_[std::size_t (ch)] = observed; }
 
 private:
     struct Counter
@@ -95,9 +104,12 @@ private:
     void setOut (int ch, bool v);
     void loaded (int ch);
     void clockOne (int ch);
+    int quietClocks (int ch) const noexcept;
+    void skipPeriodic (int ch, int clocks);
     std::uint16_t decrement (const Counter& c, std::uint16_t v, int by) const;
 
     std::array<Counter, 3> c_ {};
+    std::array<bool, 3> observed_ { true, true, true };
     OutCallback onOut_;
 };
 
@@ -159,7 +171,7 @@ public:
 
     V30& cpu() noexcept { return cpu_; }
     Icu8259& icu() noexcept { return icu_; }
-    Tcu8254& tcu() noexcept { return tcu_; }
+    Tcu8254& tcu() noexcept { syncTimers(); return tcu_; }
     Scu& scu() noexcept { return scu_; }
 
     /// Internal configuration register (FFF0-FFFF).
@@ -167,6 +179,12 @@ public:
 
     /// CPU clocks per timer clock, from TCKS bits 1-0.
     int timerPrescaler() const noexcept { return 2 << (cfg_[0] & 3); }
+    /// Applies the deferred timer clocks (before the timers are read or written).
+    void syncTimers()
+    {
+        if (pendingTicks_ > 0) { tcu_.tick (pendingTicks_); pendingTicks_ = 0; }
+        quietTicks_ = tcu_.quietClocks();
+    }
 
 private:
     // Bus seen by the V30 core.
@@ -188,6 +206,8 @@ private:
     V30 cpu_;
     Icu8259 icu_;
     Tcu8254 tcu_;
+    int pendingTicks_ = 0;      // timer clocks not yet applied (all quiet, see syncTimers)
+    int quietTicks_ = 0;        // timer clocks that may be deferred
     Scu scu_;
     std::array<std::uint8_t, 16> cfg_ {};
     std::array<std::uint8_t, 16> dmau_ {};

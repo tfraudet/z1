@@ -16,6 +16,8 @@ Requirements: Xcode command line tools, CMake ≥ 3.22, Ninja. JUCE 9.0.5 and Ca
 
 Artefacts: `build/Z1_artefacts/<Config>/{VST3,AU,Standalone}`.
 
+`tools/make-pkg.sh` builds an installer, `build/Z1-<version>.pkg`. It installs the VST3 and AU plug-ins in `/Library/Audio/Plug-Ins` and the app in `/Applications`, and each part can be deselected. The package is not signed: on first opening, macOS asks for confirmation (right-click > Open).
+
 ## ROMs
 
 **No ROM is included in this repository or in the binaries.** You must supply your own dumps:
@@ -61,7 +63,10 @@ $Z render  --roms roms/korgm1 --ram-in factory.bin --midi C001@2.5 --note 60:100
 $Z boot    --roms roms/korgm1 --trace-io 0800-0804 --note 60@3 --seconds 3.5
 $Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing with symbols
 $Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
+$Z compare --roms roms/korgm1 --ram-in factory.bin --prog 12 --ref "12 Piano 16'.wav"   # vs a recording
 ```
+
+`compare` analyses a recording of one of the 100 factory programs, which usually plays an unknown phrase. Z1 then plays the same program over a scale in the same register. The tool compares level-independent features: the spectral envelope (1/3-octave bands smoothed over one octave), its tilt and centroid, and the tuning. `tools/compare-refs.sh DIR` runs it on every `NN <name>.mp3` in a folder (decoded with `afconvert`) and writes `build/compare/report.csv`.
 
 `z1-snapshot` renders the panel off-screen (PNG at 100 % and 200 %) after a headless run, and `z1-snapshot --self-test` clicks every control (also run by `ctest`):
 
@@ -73,7 +78,9 @@ Panel switch names for `--press`: `int card combi edit-combi prog edit-prog seq 
 
 In the plugin, the **SYSTEM** key (top left) opens a menu: ROM folder, factory reset, card, window size. The on-screen keyboard covers 3 octaves; shift it with the OCTAVE keys. Velocity depends on where the key is hit (front = loud). Dragging down on a held key, or pressing harder on a Force Touch trackpad, gives aftertouch. **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
 
-**Outputs and automation.** The main output carries outputs 1/2 (L/R). The four analog outputs pass through a 16-bit DAC and a 24 dB/oct low-pass filter. Outputs 3 and 4 are available on a second stereo bus, **Out 3/4**, which is off by default; enable it in the host. They also reach 1/2 through the program's output 3/4 pans. The host can automate four parameters: **Master Volume**, **Joystick X (Pitch)**, **Joystick Y (Mod)** and **Value Slider**. The panel controls write to them, and they follow the automation. The latency reported to the host is 3.2 ms (resampler).
+**Cards.** The CARD slot (or the SYSTEM menu) takes a 32 KB card image (`.bin`, `.crd`). A **RAM card** can be read and written: choosing a missing file creates a blank card, to be formatted in GLOBAL mode as on the instrument. The file is rewritten only if its content changed, when the card is ejected or the project saved. A **ROM card** (for example a program card) is read-only, and so is any file without write permission. Clicking the slot again ejects the card.
+
+**Outputs and automation.** The main output carries outputs 1/2 (L/R). The four analog outputs pass through a 16-bit DAC and a 24 dB/oct low-pass filter. Outputs 3 and 4 are available on a second stereo bus, **Out 3/4**, which is off by default; enable it in the host. They also reach 1/2 through the program's output 3/4 pans. The host can automate four parameters: **Master Volume**, **Joystick X (Pitch)**, **Joystick Y (Mod)** and **Value Slider**. The panel controls write to them, and they follow the automation. The latency reported to the host is 1 ms (the resampler, 32 samples at 31.25 kHz).
 
 **State.** A project saves the whole battery-backed memory (programs, combinations, sequences, global data), the master volume, the VALUE position and the path of the inserted card. On reload, the instrument restarts with this memory. It then selects the program or combination it was on again, by pressing the panel keys once the boot is done (about 3 s). The firmware alone would boot on 00.
 

@@ -121,12 +121,14 @@ void M1Machine::insertCard (std::vector<std::uint8_t> image, bool writable)
 {
     image.resize (kCardSize, 0xFF);
     card_ = std::move (image);
+    cardSaved_ = card_;
     cardWritable_ = writable;
 }
 
 void M1Machine::removeCard()
 {
     card_.clear();
+    cardSaved_.clear();
     cardWritable_ = false;
 }
 

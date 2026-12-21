@@ -7,6 +7,7 @@
 #include "ui/DisplayState.h"
 #include "rom/PcmRom.h"
 #include "rom/RomSet.h"
+#include "sound/Resampler.h"
 
 #include <array>
 #include <atomic>
@@ -64,11 +65,16 @@ public:
     bool readDisplay (Z1DisplayState& out, std::uint32_t& sequence) const;
 
     // --- card slot (message thread) ---
-    /// Inserts a 32 KiB RAM card image (created empty if the file does not exist).
-    bool insertCard (const juce::File& file, juce::String& error);
-    /// Ejects the card and writes its content back to its file.
+    /// Inserts a 32 KiB card image. A RAM card is created blank if the file does not exist and
+    /// its changes are written back to the file; a ROM card (`readOnly`, or a file without write
+    /// access) must exist and is never written.
+    bool insertCard (const juce::File& file, bool readOnly, juce::String& error);
+    /// Ejects the card, writing a modified RAM card back to its file.
     void ejectCard();
+    /// Writes a modified RAM card back to its file without ejecting it.
+    void flushCard();
     bool hasCard() const { return cardFile_ != juce::File(); }
+    bool isCardReadOnly() const { return cardReadOnly_; }
     juce::File getCardFile() const { return cardFile_; }
 
     juce::AudioParameterFloat& masterVolume() noexcept { return *masterVolume_; }
@@ -124,6 +130,7 @@ private:
 
     juce::File romDirectory_;
     juce::File cardFile_;
+    bool cardReadOnly_ = false;
     juce::AudioParameterFloat* masterVolume_ = nullptr;
     juce::AudioParameterFloat* joystickX_ = nullptr;
     juce::AudioParameterFloat* joystickY_ = nullptr;
@@ -147,8 +154,7 @@ private:
     std::array<std::vector<float>, z1::sound::SoundChips::kBuses> buses_;
     std::array<std::vector<float>, 4> fifo_;            // outputs 1-4 waiting for the resampler
     int fifoCount_ = 0;
-    std::array<juce::WindowedSincInterpolator, 4> resamplers_;
-    std::vector<float> scratch_;                        // resampler output of a disabled bus
+    z1::sound::Resampler resampler_;                    // outputs 1-4 in lockstep
 
     // UI -> audio thread commands
     juce::AbstractFifo commandFifo_ { 512 };

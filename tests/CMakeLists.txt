@@ -13,14 +13,16 @@ add_executable(z1_tests
     test_machine.cpp
     test_sound.cpp
     test_mde.cpp
-    test_output_stage.cpp)
+    test_output_stage.cpp
+    test_resampler.cpp)
 
 target_link_libraries(z1_tests PRIVATE z1_core Catch2::Catch2WithMain)
 
 # Tests needing the copyrighted ROMs are skipped when this folder is absent.
 target_compile_definitions(z1_tests PRIVATE
     Z1_ROM_DIR="${CMAKE_SOURCE_DIR}/roms/korgm1"
-    Z1_PRELOAD_SYX="${CMAKE_SOURCE_DIR}/doc/M1_Preload/M1preld.syx")
+    Z1_PRELOAD_SYX="${CMAKE_SOURCE_DIR}/doc/M1_Preload/M1preld.syx"
+    Z1_ROM_CARD="${CMAKE_SOURCE_DIR}/roms/Korg_M1_Plus1/plus+1_prog_card.bin")
 
 # --- SingleStepTests V20 runner (CPU core validation) -----------------------
 FetchContent_Declare(nlohmann_json

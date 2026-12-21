@@ -22,6 +22,8 @@ private:
     void chooseRomFolder();
     void chooseFactoryData();
     void cardSlotClicked();
+    void addCardItems (juce::PopupMenu& menu);
+    void insertCard (bool readOnly);
     void showError (const juce::String& title, const juce::String& message);
     void setScale (float scale);
 

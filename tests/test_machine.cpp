@@ -190,3 +190,42 @@ TEST_CASE ("Factory reset through the panel loads the preload", "[machine][needs
     runSeconds (m, 3.0);
     CHECK (row (m, 0).rfind ("PROG  I00 Universe", 0) == 0);
 }
+
+TEST_CASE ("ROM card: the firmware reads its programs and cannot write it", "[machine][needs-rom]")
+{
+    auto fw = loadFirmware();
+    std::vector<std::uint8_t> card;
+    if (! fw || ! readFile (Z1_ROM_CARD, card)) SKIP ("ROM files or ROM card image not present");
+    REQUIRE (card.size() == M1Machine::kCardSize);
+
+    M1Machine m (*fw);
+    m.insertCard (card, false);
+    runSeconds (m, 3.0);
+    pressSwitch (m, "card");
+    runSeconds (m, 0.5);
+    INFO (row (m, 0) << " | " << row (m, 1));
+    CHECK (row (m, 0).rfind ("PROG  C00", 0) == 0);
+    CHECK (m.card() == card);
+    CHECK (! m.cardWritable());
+    CHECK (! m.cardModified());
+}
+
+TEST_CASE ("RAM card: reading programs does not modify the card", "[machine][needs-rom]")
+{
+    // The plugin rewrites a RAM card file only when the firmware has changed it.
+    auto fw = loadFirmware();
+    std::vector<std::uint8_t> card;
+    if (! fw || ! readFile (Z1_ROM_CARD, card)) SKIP ("ROM files or card image not present");
+
+    M1Machine m (*fw);
+    m.insertCard (card, true);
+    runSeconds (m, 3.0);
+    pressSwitch (m, "card");
+    for (int i = 0; i < 5; ++i) pressSwitch (m, "up");
+    runSeconds (m, 0.5);
+    INFO (row (m, 0));
+    CHECK (row (m, 0).rfind ("PROG  C05", 0) == 0);
+    CHECK (m.cardWritable());
+    CHECK (! m.cardModified());
+    CHECK (m.card() == card);
+}
