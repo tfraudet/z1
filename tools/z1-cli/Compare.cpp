@@ -49,36 +49,80 @@ void fft (std::vector<std::complex<double>>& a)
     }
 }
 
-/// YIN fundamental estimate of one frame; returns 0 when no clear period is found.
-double yin (const float* x, int n, int rate, double minHz, double maxHz)
+/// Notes sounding in one frame, by harmonic salience: for each MIDI note, the weighted sum of
+/// the spectrum peaks at its first harmonics. The strongest note is taken, its harmonics are
+/// removed from the spectrum, and so on, up to three notes (each at least 40 % of the first).
+/// Also gives the frequency deviation (cents) of the strongest note, measured on its loudest
+/// harmonic with parabolic interpolation (NaN if unclear).
+std::vector<int> frameNotes (const std::vector<double>& spectrum, int rate, int size, double& cents)
 {
-    const int tauMin = std::max (2, int (rate / maxHz)), tauMax = std::min (n / 2, int (rate / minHz));
-    std::vector<double> d (size_t (tauMax + 1), 0.0);
-    for (int tau = 1; tau <= tauMax; ++tau)
+    const double df = double (rate) / size;
+    const std::vector<double>& mag = spectrum;
+    std::vector<double> rest = spectrum;
+    const int bins = int (mag.size());
+    const auto peakBin = [&] (const std::vector<double>& m, double hz)
     {
-        double s = 0.0;
-        for (int i = 0; i < n / 2; ++i) { const double e = x[i] - x[i + tau]; s += e * e; }
-        d[size_t (tau)] = s;
-    }
-    // Cumulative mean normalised difference, first dip under the threshold.
-    double running = 0.0;
-    std::vector<double> cmnd (d.size(), 1.0);
-    for (int tau = 1; tau <= tauMax; ++tau)
+        const int k = int (std::lround (hz / df));
+        int best = -1;
+        for (int j = std::max (1, k - 1); j <= std::min (bins - 2, k + 1); ++j)
+            if (best < 0 || m[size_t (j)] > m[size_t (best)]) best = j;
+        return best;
+    };
+    constexpr int kLow = 36, kHigh = 96;            // the 61-key keyboard
+    const auto freq = [] (int n) { return 440.0 * std::pow (2.0, (n - 69) / 12.0); };
+    std::vector<std::pair<double, int>> peaks;
+    for (int pass = 0; pass < 3; ++pass)
     {
-        running += d[size_t (tau)];
-        cmnd[size_t (tau)] = running > 0 ? d[size_t (tau)] * tau / running : 1.0;
-    }
-    for (int tau = tauMin; tau < tauMax; ++tau)
-        if (cmnd[size_t (tau)] < 0.12)
+        double best = 0.0;
+        int bestNote = -1;
+        for (int n = kLow; n <= kHigh; ++n)
         {
-            while (tau + 1 < tauMax && cmnd[size_t (tau + 1)] < cmnd[size_t (tau)]) ++tau;
-            // Parabolic interpolation of the minimum.
-            const double a = cmnd[size_t (tau - 1)], b = cmnd[size_t (tau)], c = cmnd[size_t (tau + 1)];
-            const double den = a - 2 * b + c;
-            const double t = tau + (std::abs (den) > 1e-12 ? 0.5 * (a - c) / den : 0.0);
-            return rate / t;
+            const double f0 = freq (n);
+            double s = 0.0, w = 1.0, low = 0.0, loudest = 0.0;
+            for (int hh = 1; hh <= 10 && hh * f0 < 0.45 * rate; ++hh, w *= 0.84)
+                if (const int k = peakBin (rest, hh * f0); k > 0)
+                {
+                    const double m = rest[size_t (k)];
+                    s += w * m;
+                    loudest = std::max (loudest, m);
+                    if (hh <= 2) low = std::max (low, m);
+                }
+            // A note needs its fundamental or octave: otherwise the "note" is only built from
+            // the harmonics of higher ones (or noise).
+            if (low < 0.25 * loudest) continue;
+            if (s > best) { best = s; bestNote = n; }
         }
-    return 0.0;
+        if (bestNote < 0 || (! peaks.empty() && best < 0.4 * peaks[0].first)) break;
+        peaks.emplace_back (best, bestNote);
+        for (int hh = 1; hh <= 10 && hh * freq (bestNote) < 0.45 * rate; ++hh)
+        {
+            const int k = int (std::lround (hh * freq (bestNote) / df));
+            for (int j = std::max (0, k - 2); j <= std::min (bins - 1, k + 2); ++j) rest[size_t (j)] = 0.0;
+        }
+    }
+
+    cents = std::nan ("");
+    std::vector<int> notes;
+    for (const auto& p : peaks) notes.push_back (p.second);
+    if (! notes.empty() && (peaks.size() == 1 || peaks[1].first < 0.8 * peaks[0].first))
+    {
+        const int n = notes[0];
+        const double f0 = 440.0 * std::pow (2.0, (n - 69) / 12.0);
+        int best = -1, bestH = 1;
+        for (int hh = 1; hh <= 10 && hh * f0 < 0.45 * rate; ++hh)
+            if (const int k = peakBin (mag, hh * f0); k > 1 && hh * f0 > 150.0 && (best < 0 || mag[size_t (k)] > mag[size_t (best)]))
+            { best = k; bestH = hh; }
+        if (best > 1 && best < bins - 1)
+        {
+            const double a = std::log (mag[size_t (best - 1)] + 1e-12), b = std::log (mag[size_t (best)] + 1e-12),
+                         c = std::log (mag[size_t (best + 1)] + 1e-12);
+            const double den = a - 2 * b + c;
+            const double k = best + (std::abs (den) > 1e-12 ? 0.5 * (a - c) / den : 0.0);
+            const double c0 = 1200.0 * std::log2 (k * df / bestH / f0);
+            if (std::abs (c0) < 50.0) cents = c0;
+        }
+    }
+    return notes;
 }
 } // namespace
 
@@ -155,9 +199,10 @@ Analysis analyse (const std::vector<float>& x, int rate)
     std::vector<double> power (kFrame / 2 + 1, 0.0), window (kFrame);
     for (int i = 0; i < kFrame; ++i) window[size_t (i)] = 0.5 - 0.5 * std::cos (2.0 * M_PI * i / kFrame);
     std::vector<std::complex<double>> buf (kFrame);
-    std::vector<double> notes, cents;
+    std::vector<double> played, cents, mag (kFrame / 2 + 1);
+    std::array<int, 128> histogram {};
     double activeEnergy = 0.0;
-    int active = 0, voiced = 0;
+    int active = 0;
     for (size_t f = 0; f < energy.size(); ++f)
     {
         if (energy[f] < gate) continue;
@@ -168,20 +213,34 @@ Analysis analyse (const std::vector<float>& x, int rate)
         fft (buf);
         for (int k = 0; k <= kFrame / 2; ++k) power[size_t (k)] += std::norm (buf[size_t (k)]);
 
-        if (const double hz = yin (frame, 2048, rate, 40.0, 2000.0); hz > 0.0)
+        for (int k = 0; k <= kFrame / 2; ++k) mag[size_t (k)] = std::abs (buf[size_t (k)]);
+        double c = 0.0;
+        for (const int n : frameNotes (mag, rate, kFrame, c))
         {
-            ++voiced;
-            const double note = 69.0 + 12.0 * std::log2 (hz / 440.0);
-            notes.push_back (note);
-            cents.push_back (100.0 * (note - std::round (note)));
+            ++histogram[size_t (n)];
+            played.push_back (double (n));
         }
+        if (! std::isnan (c)) cents.push_back (c);
     }
     if (active == 0) return a;
 
     a.rmsDb = 10.0 * std::log10 (std::max (activeEnergy / active, 1e-20));
-    a.voicedRatio = double (voiced) / active;
-    a.medianNote = median (notes);
+    a.medianNote = median (played);
+    a.tuningFrames = int (cents.size());
     a.tuningCents = median (cents);
+    std::vector<int> order;
+    for (int n = 0; n < 128; ++n) if (histogram[size_t (n)] > 0) order.push_back (n);
+    std::stable_sort (order.begin(), order.end(), [&] (int p, int q) { return histogram[size_t (p)] > histogram[size_t (q)]; });
+    if (order.size() > 12) order.resize (12);
+    // Notes found in few frames (passing notes, detection errors) would weigh as much as the
+    // main ones in the probe: keep those played at least a quarter as often as the first.
+    if (! order.empty())
+    {
+        const int most = histogram[size_t (order.front())];
+        order.erase (std::remove_if (order.begin(), order.end(), [&] (int n) { return 4 * histogram[size_t (n)] < most; }), order.end());
+    }
+    std::sort (order.begin(), order.end());
+    a.notes = order;
 
     // 1/3-octave bands from the summed power spectrum.
     double total = 0.0, weighted = 0.0, sum = 0.0;
@@ -216,8 +275,7 @@ Comparison compare (const Analysis& ref, const Analysis& z1)
 {
     Comparison c;
     // Spectral envelopes: the bands smoothed over one octave (the harmonics of a few notes make
-    // 1/3-octave levels spiky), from one octave under the register of the recording (below it
-    // there is only the lowest notes' fundamentals, which depend on the phrase).
+    // 1/3-octave levels spiky).
     const auto smooth = [] (const Analysis& x)
     {
         std::array<double, Analysis::kBands> e {};
@@ -231,25 +289,27 @@ Comparison compare (const Analysis& ref, const Analysis& z1)
         return e;
     };
     const auto er = smooth (ref), ez = smooth (z1);
-    const double f0 = ref.pitched() ? 440.0 * std::pow (2.0, (ref.medianNote - 69.0) / 12.0) : 0.0;
-    double s = 0.0, offset = 0.0;
-    int n = 0;
-    std::vector<int> used;
+    // Lowest note found in the recording: below it there are only the fundamentals of notes that
+    // the probe may not play in the same proportion.
+    const double f0 = ref.notes.empty() ? 0.0 : 440.0 * std::pow (2.0, (ref.notes.front() - 69.0) / 12.0);
+    // Distance over the bands where the recording has real energy (within 40 dB of the total):
+    // elsewhere the probe may play notes the phrase hardly uses. The envelope is reported for
+    // all bands above the lowest note, so that an excess of Z1 stays visible.
+    std::vector<int> shown, used;
     for (int b = 0; b < Analysis::kBands; ++b)
-        if (Analysis::bandCentre (b) >= 0.5 * f0 && (er[size_t (b)] > -50.0 || ez[size_t (b)] > -50.0))
+        if (Analysis::bandCentre (b) >= 0.7 * f0 && (er[size_t (b)] > -50.0 || ez[size_t (b)] > -50.0))
         {
-            used.push_back (b);
-            offset += ez[size_t (b)] - er[size_t (b)];
+            shown.push_back (b);
+            if (er[size_t (b)] > -40.0) used.push_back (b);
         }
+    double offset = 0.0;
+    for (const int b : used) offset += ez[size_t (b)] - er[size_t (b)];
     if (! used.empty()) offset /= double (used.size());        // same total over the bands compared
     c.envelope.fill (std::nan (""));
-    for (const int b : used)
-    {
-        const double d = ez[size_t (b)] - er[size_t (b)] - offset;
-        c.envelope[size_t (b)] = d;
-        s += d * d;
-        ++n;
-    }
+    for (const int b : shown) c.envelope[size_t (b)] = ez[size_t (b)] - er[size_t (b)] - offset;
+    double s = 0.0;
+    int n = 0;
+    for (const int b : used) { s += c.envelope[size_t (b)] * c.envelope[size_t (b)]; ++n; }
     c.spectralDistanceDb = n > 0 ? std::sqrt (s / n) : 0.0;
     c.tiltDifference = z1.tiltDbPerOctave - ref.tiltDbPerOctave;
     c.centroidOctaves = (ref.centroidHz > 0 && z1.centroidHz > 0) ? std::log2 (z1.centroidHz / ref.centroidHz) : 0.0;

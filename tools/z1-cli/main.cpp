@@ -635,8 +635,8 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
     if (! compare::readWav (o.refPath, ref, refRate, error)) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
     const auto a = compare::analyse (ref, refRate);
 
-    // Z1 plays the program with a probe in the register of the recording: a major triad then a
-    // single note for pitched programs, a sweep of keys for drum kits and other unpitched sounds.
+    // Z1 plays the program with the notes found in the recording (the most played ones),
+    // ascending, overlapping and long enough for slow attacks, then its three main notes together.
     Options r = o;
     r.events.clear();
     const auto press = [&] (const std::string& name, double at)
@@ -654,40 +654,76 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
     press ("prog", 2.6);
     press (std::to_string (o.program / 10), 3.0);
     press (std::to_string (o.program % 10), 3.3);
-    const int root = std::clamp (int (std::lround (a.medianNote)), 40, 84);
-    if (a.pitched())
+    // The recording gives sounding pitches, the probe plays keys: measure how far the program
+    // sounds from the key (octave settings, e.g. 16' programs one octave down) on a test note.
+    int transpose = 0;
     {
-        // Overlapping notes of the major scale from a fifth below to an octave above.
-        double t = 4.0;
-        for (int i : { -7, -5, -3, -1, 0, 2, 4, 5, 7, 9, 11, 12 }) { note (root + i, t, 0.9); t += 0.45; }
-        for (int i : { 0, 4, 7 }) note (root + i, t + 0.2, 1.2);
+        Options test = r;
+        note (60, 4.0, 1.5);
+        test.events = r.events;
+        r.events.pop_back();
+        test.clocks = secondsToClocks (6.0);
+        test.logFrom = 4.0;
+        std::array<std::vector<float>, sound::SoundChips::kBuses> tb, to;
+        if (! renderAudio (fw, test, tb, to)) return 1;
+        std::vector<float> mono (to[0].size());
+        for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (to[0][i] + to[1][i]);
+        const auto t60 = compare::analyse (mono, sound::SoundChips::kSampleRate);
+        if (! t60.notes.empty()) transpose = int (std::lround (t60.medianNote)) - 60;
     }
-    else
-    {
-        for (int i = 0; i < 13; ++i) note (36 + 4 * i, 4.0 + 0.25 * i, 0.2);
-    }
-    r.clocks = secondsToClocks (11.0);
-    r.logFrom = 3.9;
+    // Only octave settings are expected (a drum kit gives arbitrary values). A program with
+    // layers in two octaves can be heard in either: both readings are tried, the closer kept.
+    transpose = 12 * int (std::lround (transpose / 12.0));
+    if (std::abs (transpose) > 24) transpose = 0;
+    std::vector<int> candidates { 0 };
+    if (transpose != 0) candidates.push_back (transpose);
 
     using sound::SoundChips;
-    std::array<std::vector<float>, SoundChips::kBuses> buses, outs;
-    if (! renderAudio (fw, r, buses, outs)) return 1;
-    std::vector<float> z1 (outs[0].size());
-    for (size_t i = 0; i < z1.size(); ++i) z1[i] = 0.5f * (outs[0][i] + outs[1][i]);
+    const auto base = r.events;
+    std::vector<int> probe;
+    std::array<std::vector<float>, SoundChips::kBuses> outs;
+    compare::Analysis b;
+    compare::Comparison c;
+    bool first = true;
+    for (const int shift : candidates)
+    {
+        r.events = base;
+        std::vector<int> keys;
+        for (const int n : a.notes) keys.push_back (std::clamp (n - shift, 36, 96));
+        keys.erase (std::unique (keys.begin(), keys.end()), keys.end());
+        if (keys.empty()) keys = { 48, 52, 55, 60, 64, 67, 72 };
+        double t = 4.0;
+        for (const int n : keys) { note (n, t, 1.4); t += 0.6; }
+        for (size_t i = 0; i < std::min<size_t> (3, keys.size()); ++i) note (keys[i], t + 0.4, 1.6);
+        r.clocks = secondsToClocks (t + 2.5);
+        r.logFrom = 3.9;
+
+        std::array<std::vector<float>, SoundChips::kBuses> rb, ro;
+        if (! renderAudio (fw, r, rb, ro)) return 1;
+        std::vector<float> z1 (ro[0].size());
+        for (size_t i = 0; i < z1.size(); ++i) z1[i] = 0.5f * (ro[0][i] + ro[1][i]);
+        const auto bb = compare::analyse (z1, SoundChips::kSampleRate);
+        const auto cc = compare::compare (a, bb);
+        if (first || cc.spectralDistanceDb < c.spectralDistanceDb)
+        {
+            b = bb; c = cc; probe = keys; outs = ro; transpose = shift;
+        }
+        first = false;
+    }
     if (! o.outPath.empty())
     {
-        std::vector<float> st (2 * z1.size());
-        for (size_t i = 0; i < z1.size(); ++i) { st[2 * i] = outs[0][i]; st[2 * i + 1] = outs[1][i]; }
+        std::vector<float> st (2 * outs[0].size());
+        for (size_t i = 0; i < outs[0].size(); ++i) { st[2 * i] = outs[0][i]; st[2 * i + 1] = outs[1][i]; }
         writeWav (o.outPath, st, 2, SoundChips::kSampleRate);
     }
-    const auto b = compare::analyse (z1, SoundChips::kSampleRate);
-    const auto c = compare::compare (a, b);
 
     std::printf ("program %02d  reference: %s\n", o.program, o.refPath.c_str());
-    std::printf ("  %-10s %8s %8s %9s %8s %8s\n", "", "rms dB", "pitched", "note", "tune c", "tilt");
-    std::printf ("  %-10s %8.1f %8.2f %9.2f %8.1f %8.2f   centroid %.0f Hz\n", "reference", a.rmsDb, a.voicedRatio,
+    std::printf ("  keys played (program sounds %+d semitones from the key):", transpose);
+    for (const int n : probe) std::printf (" %d", n);
+    std::printf ("\n  %-10s %8s %8s %9s %8s %8s\n", "", "rms dB", "tuned fr", "register", "tune c", "tilt");
+    std::printf ("  %-10s %8.1f %8d %9.1f %8.1f %8.2f   centroid %.0f Hz\n", "reference", a.rmsDb, a.tuningFrames,
                  a.medianNote, a.tuningCents, a.tiltDbPerOctave, a.centroidHz);
-    std::printf ("  %-10s %8.1f %8.2f %9.2f %8.1f %8.2f   centroid %.0f Hz\n", "z1", b.rmsDb, b.voicedRatio,
+    std::printf ("  %-10s %8.1f %8d %9.1f %8.1f %8.2f   centroid %.0f Hz\n", "z1", b.rmsDb, b.tuningFrames,
                  b.medianNote, b.tuningCents, b.tiltDbPerOctave, b.centroidHz);
     std::printf ("  spectral envelope, Z1 - reference (dB, 1/3 octaves from 63 Hz):");
     for (int i = 0; i < compare::Analysis::kBands; ++i)
@@ -704,10 +740,10 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
     {
         const bool header = ! std::ifstream (o.csvPath).good();
         std::ofstream csv (o.csvPath, std::ios::app);
-        if (header) csv << "program,reference,pitched,ref_note,z1_note,ref_tuning,z1_tuning,ref_tilt,z1_tilt,ref_centroid,z1_centroid,spectral_distance,tilt_diff,centroid_oct,tuning_diff\n";
+        if (header) csv << "program,reference,transpose,pitched,ref_note,z1_note,ref_tuning,z1_tuning,ref_tilt,z1_tilt,ref_centroid,z1_centroid,spectral_distance,tilt_diff,centroid_oct,tuning_diff\n";
         char line[512];
-        std::snprintf (line, sizeof (line), "%02d,\"%s\",%d,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%.2f,%.2f,%.3f,%.1f\n",
-                       o.program, o.refPath.c_str(), a.pitched() ? 1 : 0, a.medianNote, b.medianNote, a.tuningCents, b.tuningCents,
+        std::snprintf (line, sizeof (line), "%02d,\"%s\",%d,%d,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%.2f,%.2f,%.3f,%.1f\n",
+                       o.program, o.refPath.c_str(), transpose, a.pitched() ? 1 : 0, a.medianNote, b.medianNote, a.tuningCents, b.tuningCents,
                        a.tiltDbPerOctave, b.tiltDbPerOctave, a.centroidHz, b.centroidHz, c.spectralDistanceDb,
                        c.tiltDifference, c.centroidOctaves, c.tuningDifferenceCents);
         csv << line;
