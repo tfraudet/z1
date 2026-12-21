@@ -1,0 +1,51 @@
+---
+import '../styles/global.css';
+import { Icon } from 'astro-icon/components';
+import icon from '../../../assets/icon.png';
+import { copy, docsPath, homePath, url } from '../lib/site.mjs';
+const { lang, title, description, page = 'home' } = Astro.props;
+const t = copy[lang];
+const otherPath = page === 'docs' ? docsPath(lang === 'en' ? 'fr' : 'en') : homePath(lang === 'en' ? 'fr' : 'en');
+const enPath = page === 'docs' ? docsPath('en') : homePath('en');
+const frPath = page === 'docs' ? docsPath('fr') : homePath('fr');
+const canonical = new URL(url(lang === 'fr' ? frPath : enPath), Astro.site);
+---
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#181a1b" />
+    <link rel="icon" type="image/png" href={icon.src} />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="en" href={new URL(url(enPath), Astro.site)} />
+    <link rel="alternate" hreflang="fr" href={new URL(url(frPath), Astro.site)} />
+    <link rel="alternate" hreflang="x-default" href={new URL(url(enPath), Astro.site)} />
+    <title>{title} — Z1 Music Workstation</title>
+  </head>
+  <body>
+    <a class="skip" href="#main">{lang === 'fr' ? 'Aller au contenu' : 'Skip to content'}</a>
+    <header class="site-header wrap">
+      <a class="brand" href={url(homePath(lang))} aria-label="Z1 Music Workstation">
+        <span class="brand-logo">Z1<span class="brand-dot">.</span></span>
+        <span class="brand-sub">MUSIC<br />WORKSTATION</span>
+      </a>
+      <nav class="nav" aria-label={lang === 'fr' ? 'Navigation principale' : 'Main navigation'}>
+        <a href={`${url(homePath(lang))}#instrument`}>{t.navIntro}</a>
+        <a href={url(docsPath(lang))}>{t.navDocs}</a>
+        <a class="nav-download" href={`${url(homePath(lang))}#download`}>{t.navDownload} <Icon name="fa6-solid:download" aria-hidden="true" /></a>
+      </nav>
+      <a class="language" href={url(otherPath)} lang={lang === 'en' ? 'fr' : 'en'} hreflang={lang === 'en' ? 'fr' : 'en'} aria-label={lang === 'en' ? 'Français' : 'English'}>{lang === 'en' ? 'FR' : 'EN'}</a>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="footer">
+      <div class="wrap footer-grid">
+        <div><a class="footer-brand" href={url(homePath(lang))}>Z1<span>.</span></a><p>{t.footerTag}</p></div>
+        <p class="footer-disclaimer">{t.independent}<br /><br />Z1: MIT · JUCE: AGPLv3 / commercial · VST3 SDK: MIT<br /><a href="https://fontawesome.com">Font Awesome</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
+        <div class="footer-links"><a href={url(docsPath(lang))}>{t.navDocs}</a><a href="https://github.com/tfraudet/z1">{t.source} <Icon name="fa6-solid:arrow-up-right-from-square" aria-hidden="true" /></a></div>
+      </div>
+      <div class="wrap footer-bottom"><span>© ZAZART / Z1</span><span>SOFTWARE INSTRUMENT · 001</span></div>
+    </footer>
+  </body>
+</html>
