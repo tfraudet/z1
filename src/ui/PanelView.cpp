@@ -386,15 +386,13 @@ void PanelView::paint (juce::Graphics& g)
     paintLogo (g);
 }
 
-void PanelView::paintLogo (juce::Graphics& g)
+juce::Path PanelView::logoLettering()
 {
-    // Logo block in the top right corner: solid light grey "Z1", the description
-    // strip (grey / blue / white) and the feature list. Nothing else is printed there.
-    const float right = 1414.0f;                      // right edge of the block
+    const float right = kLogoRight;                   // right edge of the block
     // Proportions measured on the reference lettering: stroke = 0.2 h, rounded shoulders only
     // where a diagonal meets a straight stroke, square stroke ends, and a "1" whose head is
     // barely wider than the stem (square top left, rounded top right).
-    const float h = 72.0f, y0 = 30.0f;
+    const float h = kLetteringHeight, y0 = kLogoTop;
     const float stroke = h * 0.20f;
     const float zW = h * 0.86f, gap = h * 0.23f;
     const float headExt = stroke * 0.22f, headH = h * 0.19f, bevel = h * 0.035f;
@@ -469,6 +467,15 @@ void PanelView::paintLogo (juce::Graphics& g)
     juce::Path logo;
     logo.addPath (roundedPolygon (zShape, { x0, y0 }));
     logo.addPath (roundedPolygon (oneShape, { x0 + zW + gap, y0 }));
+    return logo;
+}
+
+void PanelView::paintLogo (juce::Graphics& g)
+{
+    // Logo block in the top right corner: solid light grey "Z1", the description
+    // strip (grey / blue / white) and the feature list. Nothing else is printed there.
+    const float right = kLogoRight, y0 = kLogoTop, h = kLetteringHeight;
+    const auto logo = logoLettering();
 
     // Silk-screened light grey: the same ink as the grey part of the strip below.
     const juce::Colour grey (0xffb2b6bd);

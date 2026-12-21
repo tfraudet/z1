@@ -47,6 +47,7 @@ juce_add_plugin(Z1
     PLUGIN_CODE                 Z1__
     PRODUCT_NAME                "Z1"
     DESCRIPTION                 "Z1 Music Workstation"
+    ICON_BIG                    "${CMAKE_SOURCE_DIR}/assets/icon.png"   # z1-snapshot --icon assets/icon.png
     FORMATS                     VST3 AU Standalone
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE

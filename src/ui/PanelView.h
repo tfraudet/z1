@@ -47,6 +47,10 @@ public:
     /// list) in panel coordinates: it spans x 1264-1414, y 30-179 (also used by the About box).
     static void paintLogo (juce::Graphics&);
     static constexpr float kLogoLeft = 1264.0f, kLogoTop = 30.0f, kLogoRight = 1414.0f, kLogoBottom = 179.0f;
+    /// The "Z1" lettering alone, in panel coordinates (right edge kLogoRight, top kLogoTop,
+    /// kLetteringHeight high). Also used for the application icon.
+    static juce::Path logoLettering();
+    static constexpr float kLetteringHeight = 72.0f;
 
 private:
     /// `area` is in the coordinates of the original layout; `zoom` places it on the panel.

@@ -15,7 +15,8 @@ Korg and M1 are trademarks of Korg Inc. Z1 is an independent personal project. I
 Dependencies :
 - Xcode command line tools
 - CMake ≥ 3.22
-- Ninja. JUCE 9.0.5
+- Ninja
+- JUCE 9.0.5
 - Catch2 are fetched automatically.
 
 For a local build on macOS with Command Line Tools:

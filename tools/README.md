@@ -102,6 +102,8 @@ build/tools/z1-snapshot/z1-snapshot_artefacts/Release/z1-snapshot \
 
 `--about` draws the About box (SYSTEM > About Z1...) over the panel.
 
+`--icon assets/icon.png` regenerates the application icon (1024 × 1024) from the panel's logo.
+
 ## z1-bench
 
 `z1-bench` checks the plugin without a host, using the ROMs and `M1preld.syx` of the support folder. It reports the CPU cost of `processBlock` at 44.1 kHz and runs a state round trip (also run by `ctest`, label `slow`, skipped without ROMs):
