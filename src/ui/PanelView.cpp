@@ -155,10 +155,9 @@ PanelView::PanelView()
 RoundKey& PanelView::addRound (int code, int led, juce::Point<float> c, const juce::String& label, bool labelRight)
 {
     auto key = std::make_unique<RoundKey> (code, led >= 0);
-    const float w = led >= 0 ? kKeyD / 0.62f : kKeyD + 4.0f;
-    // Keys with an LED extend to the left of the key centre.
-    const float right = c.x + kKeyD * 0.5f + (led >= 0 ? 0.0f : 2.0f);
-    place (*key, juce::Rectangle<float> (right - w, c.y - kKeyD * 0.5f - 1.0f, w, kKeyD + 2.0f).getSmallestIntegerContainer(), zoom_);
+    // Centred on the key, with a margin for the glow of backlit keys.
+    const float size = kKeyD + RoundKey::kGlowMargin * 2.0f;
+    place (*key, juce::Rectangle<float> (size, size).withCentre (c).getSmallestIntegerContainer(), zoom_);
     key->onPress = [this] (int k, bool down) { if (onSwitch) onSwitch (k, down); };
     addAndMakeVisible (*key);
 
