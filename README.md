@@ -1,26 +1,40 @@
 # Z1 Music Workstation
 
-[![Build](https://github.com/tfraudet/z1/actions/workflows/build.yml/badge.svg)](https://github.com/tfraudet/z1/actions/workflows/build.yml)
+Z1 is a low-level emulator of the iconic [Korg M1](https://en.wikipedia.org/wiki/Korg_M1) synthesizer, faithfully reproducing the sound and behavior of this late-1980s PCM workstation. It is available as **VST3**, **AU**, and **Standalone** formats for macOS (universal binary: arm64 + x86_64), and as **VST3** and **Standalone** formats for Windows (x64).
 
-Low-level emulator of a late-1980s PCM workstation (firmware rev 19), as a **VST3**, **AU** and **Standalone** app for macOS (universal binary arm64 + x86_64), and as **VST3** and **Standalone** for Windows (x64).
+The standard M1 came in several versions: the ExM1 and the M1 PLUS+1, plus the keyboardless rack-mount versions, the M1R and the ExM1R. For now, Z1 emulates only the standard M1.
 
-The real firmware runs on an emulated NEC V50 CPU. The sound chips are modelled from the register writes the firmware makes. See [`doc/PLAN_DE_TRAVAIL.md`](doc/PLAN_DE_TRAVAIL.md) for the work plan and current progress.
+The real firmware runs on an emulated NEC V50 CPU. The sound chips are modelled from the register writes the firmware makes. The emulator has been successfully tested with firmware revision 19.
 
-## Build
+![Z1 panel: program I00 selected after boot](assets/screenshot.png)
 
-Requirements: Xcode command line tools, CMake ≥ 3.22, Ninja. JUCE 9.0.5 and Catch2 are fetched automatically.
+Korg and M1 are trademarks of Korg Inc. Z1 is an independent personal project. It is not affiliated with, endorsed by, or sponsored by Korg Inc.
+
+## Build the VST, AU and Standalone app
+
+Dependencies :
+- Xcode command line tools
+- CMake ≥ 3.22
+- Ninja. JUCE 9.0.5
+- Catch2 are fetched automatically.
+
+For a local build on macOS with Command Line Tools:
 
 ```sh
-./build.sh            # Release + tests + architecture check
-./build.sh Debug
+./build.sh            # Release build (default, same as ./build.sh Release) + tests + architecture check
+./build.sh Debug      # Debug build + tests
 ./build.sh xcode      # Generates build-xcode/Z1.xcodeproj
 ```
 
-Artefacts: `build/Z1_artefacts/<Config>/{VST3,AU,Standalone}`.
-
-**Continuous integration** (`.github/workflows/build.yml`): each push to `main` and each pull request builds macOS (universal) and Windows (x64), runs the tests and keeps the binaries as workflow artifacts. Tests that need the ROMs are skipped there. Pushing a `v*` tag also attaches the binaries and the `.pkg` to a GitHub release. On Windows, build with `cmake -S . -B build -A x64` then `cmake --build build --config Release`.
+Artefacts: `build/Z1_artefacts/Release/{VST3,AU,Standalone}` (`Debug` instead of `Release` for a debug build).
 
 `tools/make-pkg.sh` builds an installer, `build/Z1-<version>.pkg`. It installs the VST3 and AU plug-ins in `/Library/Audio/Plug-Ins` and the app in `/Applications`, and each part can be deselected. The package is not signed: on first opening, macOS asks for confirmation (right-click > Open).
+
+On Windows, build with
+```sh
+cmake -S . -B build -A x64
+cmake --build build --config Release
+```
 
 ## ROMs
 
@@ -47,40 +61,24 @@ The sound needs the PCM and DSP mask ROMs (the instrument boots without them, bu
 
 Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The PCM files can also sit in a `korgm1p1` subfolder of either.
 
-**Factory data.** If the factory ALL DATA SysEx file `M1preld.syx` sits at the root of `~/Library/Application Support/Zazart/Z1` (next to the settings, not in `roms`), it is loaded automatically whenever the memory is blank: on the first launch, in a new plugin instance, or when a restored state only holds "Init Prog" / "Init Combi". The firmware parses it itself through the emulated MIDI input (about 2 s); the LCD shows "Loading the factory data..." meanwhile. A memory with real data is never overwritten. **SYSTEM → Factory reset…** reloads any ALL DATA file on demand. The plugin and the standalone app create this folder on first launch. Another folder can be chosen with **SYSTEM → Select ROM folder…**. That choice applies to every instance and is stored in `Zazart/Z1/Preferences.settings`, not in projects. The `Z1_ROM_DIR` environment variable takes precedence over both. The standalone app keeps its own settings in `Zazart/Z1/Z1.settings`.
+**Factory data.** Place the ALL DATA SysEx file `M1preld.syx` at the root of `~/Library/Application Support/Zazart/Z1` (not in `roms`). Z1 loads it automatically when memory is blank and reloads it with **SYSTEM → Factory reset…**. Existing memory is never overwritten. **SYSTEM → Select ROM folder…** changes the folder for all instances; this setting is stored outside projects. `Z1_ROM_DIR` takes precedence. The standalone app keeps its settings in `Zazart/Z1/Z1.settings`.
 
-## Command-line tool
+Example of a complete support folder:
 
-```sh
-Z=build/tools/z1-cli/z1-cli
-$Z info    --roms roms/korgm1
-$Z dump    --roms roms/korgm1 /tmp/fw.bin                    # raw interleaved 128 KiB image
-$Z disasm  --roms roms/korgm1 E000:0000 40                   # linear disassembly
-$Z run     --roms roms/korgm1 --seconds 4 --lcd              # boot and print the LCD
-$Z run     --roms roms/korgm1 --press global@3 --press page+@3.5 --lcd-changes
-$Z factory-reset --roms roms/korgm1 M1preld.syx --ram-out factory.bin   # load the factory data
-$Z run     --roms roms/korgm1 --ram-in factory.bin --note 60:100@3 --lcd
-$Z boot    --roms roms/korgm1 --clocks 80000000              # run 10 s instrumented, report I/O usage
-$Z soundlog --roms roms/korgm1 --ram-in factory.bin --note 60:100@3+1 --seconds 6 --summary   # sound chip writes
-$Z curves  --roms roms/korgm1 --ram-in factory.bin --note 60:100@3+1 --seconds 9 --from 2.99 --svg curves.svg --out curves.csv
-$Z render  --roms roms/korgm1 --ram-in factory.bin --midi C001@2.5 --note 60:100@3+2 --seconds 7 --from 3 --out piano.wav   # audio (31.25 kHz WAV)
-$Z boot    --roms roms/korgm1 --trace-io 0800-0804 --note 60@3 --seconds 3.5
-$Z analyze --roms roms/korgm1 --out build/re/listing.asm     # recursive listing with symbols
-$Z xref    --roms roms/korgm1 io:0900 adc_poll ram:C4EE      # cross references
-$Z compare --roms roms/korgm1 --ram-in factory.bin --prog 12 --ref "12 Piano 16'.wav"   # vs a recording
+```text
+~/Library/Application Support/Zazart/Z1/
+├── M1preld.syx                 factory data (ALL DATA SysEx)
+├── Z1.settings                 created by the plugin
+└── roms/
+    ├── IC20.bin                DSP mask ROM
+    ├── IC36.bin … IC43.bin     PCM ROMs (8 files)
+    ├── rev19-ic23-880219.bin   firmware, odd bytes
+    └── rev19-ic32-880319.bin   firmware, even bytes
 ```
 
-`compare` analyses a recording of one of the 100 factory programs, which usually plays an unknown phrase. It finds the main notes of the phrase by harmonic salience (polyphony allowed). It measures the program's octave on a test note, since a 16' program sounds an octave below the key. Z1 then plays those notes on the same program. The tool compares level-independent features: the spectral envelope (1/3-octave bands smoothed over one octave), its tilt and centroid, and the tuning. `tools/compare-refs.sh DIR` runs it on every `NN <name>.mp3` in a folder (decoded with `afconvert`) and writes `build/compare/report.csv`.
+## Using the plugin
 
-`z1-snapshot` renders the panel off-screen (PNG at 100 % and 200 %) after a headless run, and `z1-snapshot --self-test` clicks every control (also run by `ctest`):
-
-```sh
-build/tools/z1-snapshot/z1-snapshot_artefacts/Release/z1-snapshot --roms roms/korgm1 --ram factory.bin --press seq@3 panel
-```
-
-Panel switch names for `--press`: `int card combi edit-combi prog edit-prog seq global up down a`…`h page- page+ 0`…`9 bank-hold compare rec start-stop`. Times are in seconds since power-on; the firmware ignores the panel during its first 2 seconds.
-
-In the plugin, the **SYSTEM** key (top left) opens a menu: ROM folder, factory reset, card, window size. The on-screen keyboard covers 3 octaves; shift it with the OCTAVE keys. Velocity depends on where the key is hit (front = loud). Dragging down on a held key, or pressing harder on a Force Touch trackpad, gives aftertouch. **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
+The **SYSTEM** key (top left) opens a menu: ROM folder, factory reset, card, window size. The on-screen keyboard covers 3 octaves; shift it with the OCTAVE keys. Velocity depends on where the key is hit (front = loud). Dragging down on a held key, or pressing harder on a Force Touch trackpad, gives aftertouch. **Factory reset…** asks for the factory ALL DATA SysEx file (for example `M1preld.syx`). The firmware loads it itself through the emulated MIDI input.
 
 **Cards.** The CARD slot (or the SYSTEM menu) takes a 32 KB card image (`.bin`, `.crd`). A **RAM card** can be read and written: choosing a missing file creates a blank card, to be formatted in GLOBAL mode as on the instrument. The file is rewritten only if its content changed, when the card is ejected or the project saved. A **ROM card** (for example a program card) is read-only, and so is any file without write permission. Clicking the slot again ejects the card.
 
@@ -88,15 +86,17 @@ In the plugin, the **SYSTEM** key (top left) opens a menu: ROM folder, factory r
 
 **State.** A project saves the whole battery-backed memory (programs, combinations, sequences, global data), the master volume, the VALUE position and the path of the inserted card. On reload, the instrument restarts with this memory. It then selects the program or combination it was on again, by pressing the panel keys once the boot is done (about 3 s). The firmware alone would boot on 00.
 
-`z1-bench` checks the plugin without a host, using the ROMs and `M1preld.syx` of the support folder. It reports the CPU cost of `processBlock` at 44.1 kHz and runs a state round trip (also run by `ctest`, label `slow`, skipped without ROMs):
+## Tools
 
-```sh
-build/tools/z1-bench/z1-bench
-```
+The command-line tools (`z1-cli`, `z1-snapshot`, `z1-bench`) and scripts are described in [`tools/README.md`](tools/README.md).
 
-`render --outputs` writes the four analog outputs, and `render --buses` writes the dry buses A-D.
+## References
 
-`analyze` and `xref` read symbols from `doc/re/symbols.txt` when present (`--symbols FILE` to override).
+- [Korg M1 owner's manual](https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf) (PDF, Korg): using the instrument, programs, combinations, effects, sequencer.
+- [Korg M1/Super Guide](https://cdn.korg.com/us/support/download/files/e9e67c8c8e643bbfdd7300867f2f1a58.pdf?response-content-disposition=inline%3Bfilename%2A%3DUTF-8%27%27M1_Super_Guide.pdf&response-content-type=application%2Fpdf%3B) (PDF, Korg): Korg's companion guide to the M1.
+- [Korg M1 service manual](https://manuals.fdiskc.com/tree/Korg/Korg%20M1%20Service%20Manual.pdf) (PDF): specifications, block diagram, schematics and parts list.
+- [Korg M1/PCM card list](https://cdn.korg.com/us/support/download/files/d2bc9ad55e2fec9e5084f522d230cd41.pdf) (PDF, Korg): the PCM cards and their matching program/combination cards (M1, M1R, M1-EX, M1R-EX, T series), with the name of each multisound.
+- [Korg M1 factory preload](https://www.korg.com/us/support/download/software/1/139/3374/) (Korg): the factory programs, combinations and demo songs (`M1preld.syx`), to place in the support folder.
 
 ## Licence
 
