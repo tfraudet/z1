@@ -4,6 +4,9 @@
 namespace z1::ui {
 
 namespace {
+constexpr float kFrontRadius = 5.0f;   // front corners of the white keys
+constexpr float kPressDrop = 2.0f;     // a pressed white key looks this much shorter at the front
+
 bool isBlack (int note)
 {
     const int n = note % 12;
@@ -27,7 +30,9 @@ std::vector<KeyboardView::Key> KeyboardView::layout() const
     for (int i = 0; i < kKeys; ++i) whites += isBlack (lowest_ + i) ? 0 : 1;
 
     const float w = b.getWidth() / float (whites);
-    const float blackW = w * 0.58f, blackH = b.getHeight() * 0.62f;
+    const float bedH = b.getHeight() - overhang_;
+    const float whiteH = overhang_ > 0.0f ? b.getHeight() - kShadowRoom : b.getHeight();
+    const float blackW = w * 0.58f, blackH = bedH * 0.62f;
     // Black keys are not centred on the gap: offset as on a real keyboard.
     static constexpr float offset[12] = { 0, -0.12f, 0, 0.12f, 0, 0, -0.15f, 0, 0, 0, 0.15f, 0 };
 
@@ -44,7 +49,7 @@ std::vector<KeyboardView::Key> KeyboardView::layout() const
         }
         else
         {
-            keys.push_back ({ note, { x, b.getY(), w, b.getHeight() }, false });
+            keys.push_back ({ note, { x, b.getY(), w, whiteH }, false });
             x += w;
         }
     }
@@ -74,24 +79,58 @@ void KeyboardView::paint (juce::Graphics& g)
     const auto keys = layout();
     const auto b = getLocalBounds().toFloat();
 
-    // Felt strip behind the keys.
+    // Felt strip behind the keys (the key bed only: below it, the case shows between the keys).
+    const auto bed = b.withTrimmedBottom (overhang_);
     g.setColour (juce::Colour (0xff120a0a));
-    g.fillRect (b);
+    g.fillRect (bed);
+
+    // Shadows of the overhanging white keys on the front edge of the case.
+    if (overhang_ > 0.0f)
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (b.withTop (bed.getBottom()).toNearestInt());
+        for (const auto& k : keys)
+        {
+            if (k.black) continue;
+            // A pressed key is closer to the case: shorter, tighter shadow.
+            const bool down = k.note == down_;
+            const auto r = k.bounds.reduced (0.6f, 0.0f).withTrimmedBottom (down ? kPressDrop : 0.0f);
+            g.setColour (juce::Colour (0x50000000));
+            g.fillRoundedRectangle (r.translated (0.8f, down ? 1.5f : 3.0f).expanded (0.6f, 0.0f), kFrontRadius + 0.5f);
+            g.setColour (juce::Colour (0x70000000));
+            g.fillRoundedRectangle (r.translated (0.4f, down ? 0.8f : 1.5f), kFrontRadius);
+        }
+    }
 
     for (const auto& k : keys)
     {
         if (k.black) continue;
-        auto r = k.bounds.reduced (0.6f, 0.0f).withTrimmedTop (1.0f);
         const bool down = k.note == down_;
-        if (down) r = r.withTrimmedTop (2.0f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (down ? 0xffd8d5cc : 0xfff1eee6), r.getX(), r.getY(),
-                                                 juce::Colour (down ? 0xffc4c0b6 : 0xffe2ded4), r.getX(), r.getBottom(), false));
-        g.fillRoundedRectangle (r, 2.5f);
-        // Front lip.
-        g.setColour (juce::Colour (down ? 0xffaaa69c : 0xffc9c5ba));
-        g.fillRect (r.getX(), r.getBottom() - (down ? 4.0f : 7.0f), r.getWidth(), 1.2f);
+        // A pressed key is a rigid plank tilting about its back: seen from above it only gets
+        // shorter at the front and, being a flat surface, uniformly a little darker. No gradient
+        // or wedge of shade along it, which would read as the key bending.
+        const auto r = k.bounds.reduced (0.6f, 0.0f).withTrimmedTop (1.0f).withTrimmedBottom (down ? kPressDrop : 0.0f);
+        juce::Path key;
+        // Square at the back (under the panel), well rounded at the front.
+        key.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), kFrontRadius, kFrontRadius, false, false, true, true);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (down ? 0xffdcd8cf : 0xfff1eee6), r.getX(), r.getY(),
+                                                 juce::Colour (down ? 0xffcdc9bf : 0xffe2ded4), r.getX(), r.getBottom(), false));
+        g.fillPath (key);
+        if (down)
+        {
+            // The neighbouring keys stand higher: a thin even shade along both sides.
+            juce::Graphics::ScopedSaveState clip (g);
+            g.reduceClipRegion (key);
+            const float sw = 2.5f;
+            for (const bool left : { true, false })
+            {
+                const float edge = left ? r.getX() : r.getRight(), dir = left ? 1.0f : -1.0f;
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0x30000000), edge, 0.0f, juce::Colour (0x00000000), edge + dir * sw, 0.0f, false));
+                g.fillRect (juce::Rectangle<float> (left ? r.getX() : r.getRight() - sw, r.getY(), sw, r.getHeight()));
+            }
+        }
         g.setColour (juce::Colour (0x40000000));
-        g.drawLine (r.getRight() + 0.3f, r.getY(), r.getRight() + 0.3f, r.getBottom(), 0.8f);
+        g.drawLine (r.getRight() + 0.3f, r.getY(), r.getRight() + 0.3f, r.getBottom() - kFrontRadius, 0.8f);
     }
 
     // Shadow of the panel edge over the keys.

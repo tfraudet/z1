@@ -22,6 +22,12 @@ public:
     void setLowestNote (int note);
     int getLowestNote() const noexcept { return lowest_; }
 
+    /// Height of the bottom band of the component that lies outside the key bed: only the white
+    /// keys reach into it, overhanging the front edge of the case (left transparent between them).
+    /// The white keys stop kShadowRoom pixels above the bottom, where they cast their shadow.
+    void setFrontOverhang (float pixels) { overhang_ = pixels; repaint(); }
+    static constexpr float kShadowRoom = 4.0f;
+
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -39,6 +45,7 @@ private:
     int down_ = -1;
     float aftertouch_ = 0.0f;
     float pressY_ = 0.0f;
+    float overhang_ = 0.0f;
 };
 
 } // namespace z1::ui

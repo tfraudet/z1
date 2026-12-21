@@ -12,8 +12,13 @@ namespace m = machine;
 
 constexpr float kKeyD = 17.0f;                         // round key diameter
 const juce::Rectangle<float> kLcdWindow { 440, 124, 640, 140 };
-const juce::Rectangle<float> kPlatform { 14, 316, 282, 212 };
-const juce::Rectangle<int> kKeyboard { 304, 318, 1122, 210 };
+// Lower section: end cheeks, joystick platform, keyboard, and the rounded front lip.
+constexpr float kLowerTop = 310.0f;                    // bottom edge of the upper panel
+constexpr float kCheekW = 34.0f;                       // width of each end cheek
+constexpr float kLipTop = 518.0f, kLipBottom = 538.0f; // rounded front edge of the case
+const juce::Rectangle<float> kPlatform { 37, kLowerTop, 236, kLipBottom - kLowerTop }; // flat face, rolls under at the bottom
+const juce::Rectangle<int> kKeyboard { 278, 318, 1122, 218 };   // bed down to y = 515, white keys over the lip
+constexpr float kKeyBedBottom = 515.0f;
 
 juce::Image makeTexture()
 {
@@ -108,22 +113,23 @@ PanelView::PanelView()
 
     // ---- joystick and octave keys on the left platform ----
     addAndMakeVisible (joystick_);
-    joystick_.setBounds (70, 336, 170, 128);
+    joystick_.setBounds (65, 334, 180, 120);
     joystick_.onMove = [this] (float x, float y) { if (onJoystick) onJoystick (x, y); };
     joystick_.onGestureStart = [this] { if (onJoystickGestureStart) onJoystickGestureStart(); };
     joystick_.onGestureEnd = [this] { if (onJoystickGestureEnd) onJoystickGestureEnd(); };
 
     addAndMakeVisible (octaveDown_);
     addAndMakeVisible (octaveUp_);
-    octaveDown_.setBounds (92, 494, 34, 13);
-    octaveUp_.setBounds (184, 494, 34, 13);
+    octaveDown_.setBounds (92, 486, 34, 13);
+    octaveUp_.setBounds (184, 486, 34, 13);
     octaveDown_.onPress = [this] (int, bool down) { if (down) setOctave (keyboard_.getLowestNote() - 12); };
     octaveUp_.onPress = [this] (int, bool down) { if (down) setOctave (keyboard_.getLowestNote() + 12); };
-    legends_.push_back ({ "OCTAVE", { 105, 474, 100, 10 }, juce::Justification::centred, 7.0f });
+    legends_.push_back ({ "OCTAVE", { 105, 466, 100, 10 }, juce::Justification::centred, 7.0f });
 
     // ---- keyboard ----
     addAndMakeVisible (keyboard_);
     keyboard_.setBounds (kKeyboard);
+    keyboard_.setFrontOverhang (float (kKeyboard.getBottom()) - kKeyBedBottom);
     keyboard_.onNote = [this] (int note, int velocity) { if (onNote) onNote (note, velocity); };
     keyboard_.onAftertouch = [this] (float a) { if (onAdc) onAdc (m::M1Machine::AdcAftertouch, juce::roundToInt (a * 255.0f)); };
 }
@@ -179,12 +185,20 @@ void PanelView::paint (juce::Graphics& g)
     // ---- chassis ----
     g.fillAll (juce::Colour (0xff141416));
     const auto body = b.reduced (2.0f);
+    // Only the top corners are rounded: the bottom edge meets the keyboard bed squarely.
+    const auto topRounded = [] (juce::Rectangle<float> r)
+    {
+        juce::Path p;
+        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), 14.0f, 14.0f, true, true, false, false);
+        return p;
+    };
+    const auto chassis = topRounded (body.withHeight (310.0f));
     g.setGradientFill (juce::ColourGradient (colours::chassisTop, 0.0f, 0.0f, colours::chassisBottom, 0.0f, 300.0f, false));
-    g.fillRoundedRectangle (body.withHeight (310.0f), 14.0f);
+    g.fillPath (chassis);
     g.setTiledImageFill (texture_, 0, 0, 1.0f);
-    g.fillRoundedRectangle (body.withHeight (310.0f), 14.0f);
+    g.fillPath (chassis);
     g.setColour (juce::Colour (0x26ffffff));
-    g.drawRoundedRectangle (body.withHeight (310.0f).reduced (0.5f), 14.0f, 1.0f);
+    g.strokePath (topRounded (body.withHeight (310.0f).reduced (0.5f)), juce::PathStrokeType (1.0f));
 
     // Grooved band above the keyboard.
     for (int i = 0; i < 5; ++i)
@@ -196,25 +210,90 @@ void PanelView::paint (juce::Graphics& g)
         g.drawLine (6.0f, y + 1.3f, b.getRight() - 6.0f, y + 1.3f, 0.8f);
     }
 
-    // Keyboard bed and end cheek.
+    // ---- lower section ----
+    // Keyboard bed.
     g.setColour (juce::Colour (0xff0b0b0c));
-    g.fillRect (juce::Rectangle<float> (0.0f, 310.0f, b.getWidth(), b.getHeight() - 310.0f));
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff27282b), 0.0f, 312.0f, juce::Colour (0xff17181a), 0.0f, b.getBottom(), false));
-    g.fillRoundedRectangle (juce::Rectangle<float> (float (kKeyboard.getRight()) + 2.0f, 312.0f, b.getRight() - float (kKeyboard.getRight()) - 4.0f, 222.0f), 4.0f);
+    g.fillRect (juce::Rectangle<float> (body.getX(), kLowerTop, body.getWidth(), kLipBottom - kLowerTop));
 
-    // Left platform (joystick).
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2c30), kPlatform.getX(), kPlatform.getY(),
-                                             juce::Colour (0xff18191c), kPlatform.getX(), kPlatform.getBottom(), false));
-    g.fillRoundedRectangle (kPlatform, 6.0f);
+    // Vertical shading of the cheeks and of the joystick platform: flat face, darkening at the
+    // bottom where it rolls under the case.
+    const auto cheekShade = [] (juce::Rectangle<float> r)
+    {
+        juce::ColourGradient shade (juce::Colour (0xff2a2d30), 0.0f, r.getY(), juce::Colour (0xff060607), 0.0f, r.getBottom(), false);
+        shade.addColour (0.06, juce::Colour (0xff36393d));
+        shade.addColour (0.82, juce::Colour (0xff33363a));
+        shade.addColour (0.93, juce::Colour (0xff1b1c1f));
+        return shade;
+    };
+    // Front lip under the keys (from the joystick platform to the right cheek): the bottom of the
+    // same face as the platform and the cheeks, shaded with the same gradient over the same
+    // height, so that it rolls under the case identically and joins the platform seamlessly.
+    {
+        const float lipLeft = kPlatform.getRight();
+        const auto lip = juce::Rectangle<float> (lipLeft, kLipTop, body.getRight() - kCheekW - lipLeft, kLipBottom - kLipTop);
+        g.setGradientFill (cheekShade (lip.withTop (kLowerTop)));
+        g.fillRect (lip);
+        g.setTiledImageFill (texture_, 0, 0, 1.0f);
+        g.fillRect (lip);
+    }
+
+    // Shadow cast by the overhanging upper panel.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xa0000000), 0.0f, kLowerTop, juce::Colour (0x00000000), 0.0f, kLowerTop + 9.0f, false));
+    g.fillRect (juce::Rectangle<float> (body.getX(), kLowerTop, body.getWidth(), 9.0f));
+
+    // End cheeks: flat slabs a shade lighter than the case, outlined by a dark rounded edge.
+    // Small radius at the top, a large one at the bottom outer corner where the slab rolls
+    // under the case; the face darkens towards the bottom as it turns away from the light.
+    const auto cheekPath = [] (juce::Rectangle<float> r, bool left)
+    {
+        constexpr float top = 3.0f, bottom = 14.0f;
+        const float rTL = top, rTR = top, rBL = left ? bottom : 1.0f, rBR = left ? 1.0f : bottom;
+        juce::Path p;
+        p.startNewSubPath (r.getX() + rTL, r.getY());
+        p.lineTo (r.getRight() - rTR, r.getY());
+        p.quadraticTo (r.getRight(), r.getY(), r.getRight(), r.getY() + rTR);
+        p.lineTo (r.getRight(), r.getBottom() - rBR);
+        p.quadraticTo (r.getRight(), r.getBottom(), r.getRight() - rBR, r.getBottom());
+        p.lineTo (r.getX() + rBL, r.getBottom());
+        p.quadraticTo (r.getX(), r.getBottom(), r.getX(), r.getBottom() - rBL);
+        p.lineTo (r.getX(), r.getY() + rTL);
+        p.quadraticTo (r.getX(), r.getY(), r.getX() + rTL, r.getY());
+        p.closeSubPath();
+        return p;
+    };
+    const auto paintCheek = [&] (juce::Rectangle<float> r, bool left)
+    {
+        const auto face = cheekPath (r, left);
+        g.setGradientFill (cheekShade (r));
+        g.fillPath (face);
+        g.setTiledImageFill (texture_, 0, 0, 1.0f);
+        g.fillPath (face);
+        // Soft highlight just inside the edge, then the dark outline.
+        g.setColour (juce::Colour (0x16ffffff));
+        g.strokePath (cheekPath (r.reduced (2.0f), left), juce::PathStrokeType (1.0f));
+        g.setColour (juce::Colour (0xff050506));
+        g.strokePath (cheekPath (r.reduced (0.75f), left), juce::PathStrokeType (1.5f));
+    };
+    const float cheekH = kLipBottom - kLowerTop;
+    paintCheek (juce::Rectangle<float> (body.getX(), kLowerTop, kCheekW, cheekH), true);
+    paintCheek (juce::Rectangle<float> (body.getRight() - kCheekW, kLowerTop, kCheekW, cheekH), false);
+
+    // Left platform (joystick): a flat face like the cheeks, separated from the left cheek by a
+    // thin seam. It goes down to the bottom of the case and rolls under there with exactly the
+    // same shading as the cheeks.
+    g.setGradientFill (cheekShade (kPlatform));
+    g.fillRect (kPlatform);
     g.setTiledImageFill (texture_, 0, 0, 1.0f);
-    g.fillRoundedRectangle (kPlatform, 6.0f);
-    g.setColour (juce::Colour (0x22ffffff));
-    g.drawRoundedRectangle (kPlatform.reduced (0.5f), 6.0f, 1.0f);
+    g.fillRect (kPlatform);
+    g.setColour (juce::Colour (0xff050506));
+    g.fillRect (kPlatform.withHeight (1.5f));                           // meets the grooved band
+    g.setColour (juce::Colour (0x16ffffff));
+    g.fillRect (juce::Rectangle<float> (kPlatform.getX() + 1.0f, kPlatform.getY() + 1.5f, 1.0f, kPlatform.getHeight() - 1.5f));
 
     // Octave range: three LEDs between the octave keys.
     for (int i = 0; i < 3; ++i)
     {
-        const juce::Rectangle<float> led (144.0f + float (i) * 9.0f, 497.0f, 6.0f, 6.0f);
+        const juce::Rectangle<float> led (144.0f + float (i) * 9.0f, 489.0f, 6.0f, 6.0f);
         const bool on = keyboard_.getLowestNote() == KeyboardView::kLowest + 12 * i;
         g.setColour (on ? colours::ledOn : colours::ledOff);
         g.fillEllipse (led);
