@@ -45,11 +45,13 @@ private:
     float dragOffset_ = 0.0f;
 };
 
-/// Small round momentary key with an optional red LED on its left.
+/// Small round momentary key. Keys with an LED are backlit: the translucent cap glows red
+/// when the LED is on (no separate LED, as on the hardware).
 class RoundKey final : public juce::Component
 {
 public:
     RoundKey (int code, bool hasLed) : code_ (code), hasLed_ (hasLed) {}
+    static constexpr float kGlowMargin = 4.0f;   // space around the cap for its glow
 
     std::function<void (int code, bool down)> onPress;
     void setLed (bool on) { if (on != led_) { led_ = on; repaint(); } }

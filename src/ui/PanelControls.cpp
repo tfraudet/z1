@@ -108,35 +108,48 @@ void Fader::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetai
 void RoundKey::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    const float d = juce::jmin (b.getHeight(), b.getWidth() * (hasLed_ ? 0.62f : 1.0f));
-    const juce::Rectangle<float> key (b.getRight() - d - (hasLed_ ? 0.0f : (b.getWidth() - d) * 0.5f),
-                                      b.getCentreY() - d * 0.5f, d, d);
+    const float d = juce::jmin (b.getWidth(), b.getHeight()) - 2.0f * kGlowMargin;
+    const auto key = juce::Rectangle<float> (d, d).withCentre (b.getCentre());
+    const bool lit = hasLed_ && led_;
 
-    if (hasLed_)
+    // Glow of a backlit key on the panel around it.
+    if (lit)
     {
-        const juce::Rectangle<float> led (b.getX() + 1.0f, b.getCentreY() - d * 0.17f, d * 0.34f, d * 0.34f);
-        if (led_)
-        {
-            g.setGradientFill (juce::ColourGradient (colours::ledOn.withAlpha (0.45f), led.getCentre(),
-                                                     colours::ledOn.withAlpha (0.0f), led.getCentre().translated (d * 0.5f, 0.0f), true));
-            g.fillEllipse (led.expanded (d * 0.35f));
-        }
-        g.setColour (led_ ? colours::ledOn : colours::ledOff);
-        g.fillEllipse (led);
-        g.setColour (juce::Colour (led_ ? 0xb0ffd0c0 : 0x30ffffff));
-        g.fillEllipse (led.reduced (led.getWidth() * 0.3f).translated (-led.getWidth() * 0.1f, -led.getHeight() * 0.1f));
+        g.setGradientFill (juce::ColourGradient (colours::ledOn.withAlpha (0.55f), key.getCentre(),
+                                                 colours::ledOn.withAlpha (0.0f), key.getCentre().translated (d * 0.5f + kGlowMargin, 0.0f), true));
+        g.fillEllipse (key.expanded (kGlowMargin));
     }
 
-    // Shadow, bezel ring and dome.
+    // Shadow and bezel ring.
     g.setColour (juce::Colour (0x80000000));
     g.fillEllipse (key.translated (0.0f, d * 0.08f));
-    g.setColour (juce::Colour (0xff0d0d0f));
+    g.setColour (juce::Colour (lit ? 0xff3a0806 : 0xff0d0d0f));
     g.fillEllipse (key);
+
+    // Dome: dark plastic, or the translucent cap lit from behind (bright core, deeper red rim).
     const auto dome = key.reduced (d * 0.09f).translated (0.0f, down_ ? d * 0.04f : 0.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (down_ ? 0xff2a2b2f : 0xff45464c), dome.getX(), dome.getY(),
-                                             juce::Colour (0xff141518), dome.getRight(), dome.getBottom(), false));
+    if (lit)
+    {
+        juce::ColourGradient light (juce::Colour (0xffffc4a8), dome.getCentre().translated (0.0f, d * 0.05f),
+                                    juce::Colour (0xffa8140c), dome.getCentre().translated (dome.getWidth() * 0.5f, 0.0f), true);
+        light.addColour (0.35, juce::Colour (0xffff6a48));
+        light.addColour (0.70, juce::Colour (0xffe8301e));
+        g.setGradientFill (light);
+    }
+    else
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (down_ ? 0xff2a2b2f : 0xff45464c), dome.getX(), dome.getY(),
+                                                 juce::Colour (0xff141518), dome.getRight(), dome.getBottom(), false));
+    }
     g.fillEllipse (dome);
-    g.setColour (juce::Colour (0x28ffffff));
+
+    // Specular reflection at the top of the dome.
+    const auto spec = juce::Rectangle<float> (dome.getWidth() * 0.5f, dome.getHeight() * 0.22f)
+                          .withCentre ({ dome.getCentreX(), dome.getY() + dome.getHeight() * 0.2f });
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (lit ? 0.45f : 0.16f), spec.getCentreX(), spec.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), spec.getCentreX(), spec.getBottom(), false));
+    g.fillEllipse (spec);
+    g.setColour (juce::Colour (lit ? 0x40ffd0c0 : 0x28ffffff));
     g.drawEllipse (dome.reduced (0.5f), 0.7f);
 }
 
