@@ -3,12 +3,12 @@ import test from 'node:test';
 import { downloads, getLatestRelease, getReleaseForSite, mapRelease } from '../src/lib/release.mjs';
 
 const names = [
-  'Z1-0.1.0-macOS.pkg', 'Z1-0.1.0-macOS-VST3.zip', 'Z1-0.1.0-macOS-AU.zip',
-  'Z1-0.1.0-macOS-Standalone.zip', 'Z1-0.1.0-Windows-VST3.zip',
-  'Z1-0.1.0-Windows-Standalone.zip',
+  'Z1-1.0.0-macOS.pkg', 'Z1-1.0.0-macOS-VST3.zip', 'Z1-1.0.0-macOS-AU.zip',
+  'Z1-1.0.0-macOS-Standalone.zip', 'Z1-1.0.0-Windows-VST3.zip',
+  'Z1-1.0.0-Windows-Standalone.zip',
 ];
 const release = {
-  tag_name: 'v0.1.0', html_url: 'https://github.com/tfraudet/z1/releases/tag/v0.1.0',
+  tag_name: 'v1.0.0', html_url: 'https://github.com/tfraudet/z1/releases/tag/v1.0.0',
   draft: false, prerelease: false,
   assets: names.map((name) => ({ name, browser_download_url: `https://example.com/${name}` })),
 };
@@ -37,7 +37,7 @@ test('sends token to GitHub and returns the mapped release', async () => {
     assert.equal(options.headers.Authorization, 'Bearer test-token');
     return response(200, release);
   } });
-  assert.equal(result.version, 'v0.1.0');
+  assert.equal(result.version, 'v1.0.0');
 });
 test('local development warns on access and rate-limit errors without hiding production errors', async () => {
   const fetcher = async () => response(404);
