@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 #include "cpu/V50.h"
@@ -99,6 +100,100 @@ TEST_CASE ("TCU mode 3: square wave period", "[v50][tcu]")
     }
     CHECK (edges == 200);                    // period 4 clocks = 2 edges per 4 clocks
     CHECK (tcu.reloadValue (1) == 4);
+}
+
+TEST_CASE ("TCU: bulk ticks match clock-by-clock counting", "[v50][tcu]")
+{
+    // Every mode, binary and BCD, small and wrapping counts, reprogrammed while counting;
+    // compares OUT edges (time and level) and the counter values.
+    struct Setup { std::uint8_t control; std::uint16_t count; };
+    const Setup setups[] = {
+        { 0x30, 5 }, { 0x30, 0 }, { 0x34, 3 }, { 0x34, 2 }, { 0x36, 7 }, { 0x36, 4 }, { 0x36, 1 },
+        { 0x38, 9 }, { 0x31, 0x0012 }, { 0x35, 0x0100 }, { 0x37, 0x0009 }, { 0x34, 0 }, { 0x36, 0 },
+    };
+    for (const auto& s : setups)
+        for (const int chunk : { 1, 3, 7, 64, 1000 })
+        {
+            Tcu8254 bulk, exact;
+            std::vector<std::pair<int, int>> edgesBulk, edgesExact;   // (clock, channel * 2 + level)
+            int clock = 0;
+            bulk.setOutCallback ([&] (int ch, bool v) { edgesBulk.push_back ({ clock, ch * 2 + v }); });
+            exact.setOutCallback ([&] (int ch, bool v) { edgesExact.push_back ({ clock, ch * 2 + v }); });
+            for (auto* t : { &bulk, &exact })
+            {
+                t->reset();
+                for (int ch = 0; ch < 3; ++ch)
+                {
+                    t->write (3, std::uint8_t ((ch << 6) | s.control));
+                    t->write (ch, std::uint8_t (s.count + ch));
+                    t->write (ch, std::uint8_t ((s.count + ch) >> 8));
+                }
+            }
+            edgesBulk.clear(); edgesExact.clear();
+            for (int n = 0; n < 150000; n += chunk)
+            {
+                clock = n;
+                bulk.tick (chunk);
+                exact.tickExact (chunk);
+                if (n == 70000)          // reload while counting
+                    for (auto* t : { &bulk, &exact }) { t->write (1, 3); t->write (1, 0); }
+                for (int ch = 0; ch < 3; ++ch)
+                {
+                    bulk.write (3, std::uint8_t (ch << 6));    // latch
+                    exact.write (3, std::uint8_t (ch << 6));
+                    const int b = bulk.read (ch) | (bulk.read (ch) << 8);
+                    const int e = exact.read (ch) | (exact.read (ch) << 8);
+                    REQUIRE (b == e);
+                }
+            }
+            // Within one call the channels are advanced one after the other: same edges per call,
+            // in a different order (the CPU only sees the state between calls).
+            std::sort (edgesBulk.begin(), edgesBulk.end());
+            std::sort (edgesExact.begin(), edgesExact.end());
+            INFO ("control " << int (s.control) << " count " << s.count << " chunk " << chunk);
+            CHECK (edgesBulk == edgesExact);
+        }
+}
+
+TEST_CASE ("TCU: unobserved periodic counters skip ahead to the same state", "[v50][tcu]")
+{
+    // Modes 2 and 3, even and odd counts, wrapping (0 = 65536), reprogrammed while counting.
+    const std::uint8_t controls[] = { 0x34, 0x36 };
+    const std::uint16_t counts[] = { 2, 3, 4, 5, 8, 9, 13, 100, 0 };
+    for (const auto control : controls)
+        for (const auto count : counts)
+            for (const int chunk : { 1, 2, 5, 333, 4096 })
+            {
+                Tcu8254 bulk, exact;
+                for (int ch = 0; ch < 3; ++ch) bulk.setEdgesObserved (ch, false);
+                for (auto* t : { &bulk, &exact })
+                {
+                    t->reset();
+                    for (int ch = 0; ch < 3; ++ch)
+                    {
+                        t->write (3, std::uint8_t ((ch << 6) | control));
+                        t->write (ch, std::uint8_t (count + 2 * ch));
+                        t->write (ch, std::uint8_t ((count + 2 * ch) >> 8));
+                    }
+                }
+                INFO ("control " << int (control) << " count " << count << " chunk " << chunk);
+                for (int n = 0; n < 300000; n += chunk)
+                {
+                    bulk.tick (chunk);
+                    exact.tickExact (chunk);
+                    if (n == 100000)
+                        for (auto* t : { &bulk, &exact }) { t->write (2, 7); t->write (2, 0); }
+                    for (int ch = 0; ch < 3; ++ch)
+                    {
+                        REQUIRE (bulk.out (ch) == exact.out (ch));
+                        bulk.write (3, std::uint8_t (0xC0 | (2 << ch) | 0x10));     // read-back: latch count
+                        exact.write (3, std::uint8_t (0xC0 | (2 << ch) | 0x10));
+                        const int b = bulk.read (ch) | (bulk.read (ch) << 8);
+                        const int e = exact.read (ch) | (exact.read (ch) << 8);
+                        REQUIRE (b == e);
+                    }
+                }
+            }
 }
 
 TEST_CASE ("TCU: counter latch and read-back", "[v50][tcu]")

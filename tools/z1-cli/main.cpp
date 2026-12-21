@@ -11,6 +11,8 @@
 //   z1-cli analyze  --roms DIR [options] [--out FILE]     recursive listing with symbols
 //   z1-cli xref     --roms DIR [options] TARGET...        who calls / reads / writes TARGET
 //   z1-cli render   --roms DIR [options] --out FILE.wav   audio through the sound chip model
+//   z1-cli compare  --roms DIR --ram-in FACTORY.ram --ref FILE.wav --prog NN [--csv FILE] [--out Z1.wav]
+//                   compare a recording of program NN with Z1 playing it (see Compare.h)
 //
 // Run options (T = time in seconds since power-on, DUR in seconds, default 0.1):
 //   --seconds S | --clocks N   duration (default 10 s)
@@ -28,6 +30,7 @@
 //   --trace-io RANGE / --trace-mem RANGE   live traces with call stack (repeatable)
 //   --symbols FILE             symbol file (default doc/re/symbols.txt if present)
 #include "Analyzer.h"
+#include "Compare.h"
 #include "TraceMachine.h"
 
 #include "cpu/V30Disasm.h"
@@ -37,6 +40,7 @@
 #include "rom/RomSet.h"
 #include "rom/Sha1.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
@@ -57,13 +61,14 @@ namespace {
 
 void usage()
 {
-    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|soundlog|curves|render|factory-reset|analyze|xref> --roms DIR [options]\n"
+    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|soundlog|curves|render|compare|factory-reset|analyze|xref> --roms DIR [options]\n"
                "  dump FILE | disasm SEG:OFF [COUNT] | factory-reset SYX | xref TARGET...\n"
                "options: --seconds S --clocks N --press NAME@T[+D] --switch CODE@T[+D] --note N[:V]@T[+D]\n"
                "         --midi HEX@T --syx FILE@T --adc CH=VAL --ram-in FILE --ram-out FILE --lcd --lcd-changes\n"
                "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE\n"
                "soundlog/curves: --from T --voice N --summary --env-hold S --svg FILE (curves: --out FILE.csv)\n"
-               "render: --out FILE.wav [--from T] [--buses | --outputs]   (needs the PCM ROMs ic36-ic43 and ic20, ic26 or ic30)");
+               "render: --out FILE.wav [--from T] [--buses | --outputs]   (needs the PCM ROMs ic36-ic43 and ic20, ic26 or ic30)\n"
+               "compare: --ram-in FACTORY.ram --ref FILE.wav --prog NN [--csv FILE] [--out Z1.wav]");
 }
 
 constexpr double kClock = machine::M1Machine::kCpuClock;
@@ -92,6 +97,8 @@ struct Options
     double envelopeHold = -1.0;    // soundlog: VDF2 voice-active flag stays 1 for this long (s) after a key-off write; <0 = always 0
     bool buses = false;            // render: write the four buses A-D instead of the stereo output
     bool outputs = false;          // render: write the four MDE outputs (1/L, 2/R, 3, 4)
+    std::string refPath, csvPath;  // compare: reference recording, CSV report (appended)
+    int program = -1;              // compare: program number 0-99 (internal bank)
 };
 
 /// Splits "X@T+D" into X, T and D. Returns false if '@' is missing.
@@ -128,6 +135,9 @@ bool parseArgs (int argc, char** argv, Options& o)
         else if (a == "--summary")                   o.summary = true;
         else if (a == "--buses")                     o.buses = true;
         else if (a == "--outputs")                   o.outputs = true;
+        else if (a == "--ref" && (v = next()))       o.refPath = v;
+        else if (a == "--csv" && (v = next()))       o.csvPath = v;
+        else if (a == "--prog" && (v = next()))      o.program = std::atoi (v);
         else if (a == "--svg" && (v = next()))       o.svgPath = v;
         else if (a == "--env-hold" && (v = next()))  o.envelopeHold = std::atof (v);
         else if (a == "--lcd")                       o.lcd = true;
@@ -536,14 +546,15 @@ bool writeWav (const std::string& path, const std::vector<float>& interleaved, i
 
 /// Renders the scenario through the sound chip model (needs the PCM ROMs) into a WAV file:
 /// stereo mix, or the four buses A, B, C, D with --buses.
-int cmdRender (const FirmwareImage& fw, const Options& o)
+/// Runs the machine with the sound chips and collects the buses A-D and the MDE outputs 1-4
+/// at the sound chip rate, from `o.logFrom` seconds.
+bool renderAudio (const FirmwareImage& fw, const Options& o, std::array<std::vector<float>, 4>& buses,
+                  std::array<std::vector<float>, 4>& outs)
 {
-    if (o.outPath.empty()) { std::fprintf (stderr, "error: render needs --out FILE.wav\n"); return 2; }
-
     std::string error;
     auto pcm = PcmRom::load (o.romDir, error);
     if (! pcm.isValid()) pcm = PcmRom::load (o.romDir + "/korgm1p1", error);
-    if (! pcm.isValid()) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
+    if (! pcm.isValid()) { std::fprintf (stderr, "error: %s\n", error.c_str()); return false; }
 
     TraceMachine m (fw);
     m.instrument = false;
@@ -553,7 +564,6 @@ int cmdRender (const FirmwareImage& fw, const Options& o)
     using sound::SoundChips;
     const auto from = std::uint64_t (std::max (0.0, o.logFrom) * SoundChips::kSampleRate);
     std::uint64_t produced = 0;
-    std::array<std::vector<float>, SoundChips::kBuses> buses, outs;
     std::array<float, 256> chunk[SoundChips::kBuses] {}, outChunk[sound::Mde::kOutputs] {};
     m.runner = [&] (std::uint64_t clocks)
     {
@@ -574,7 +584,15 @@ int cmdRender (const FirmwareImage& fw, const Options& o)
             n -= std::uint64_t (k);
         }
     };
-    if (! runMachine (o, m)) return 1;
+    return runMachine (o, m);
+}
+
+int cmdRender (const FirmwareImage& fw, const Options& o)
+{
+    if (o.outPath.empty()) { std::fprintf (stderr, "error: render needs --out FILE.wav\n"); return 2; }
+    using sound::SoundChips;
+    std::array<std::vector<float>, SoundChips::kBuses> buses, outs;
+    if (! renderAudio (fw, o, buses, outs)) return 1;
 
     const auto frames = buses[0].size();
     const int channels = (o.buses || o.outputs) ? 4 : 2;
@@ -603,6 +621,97 @@ int cmdRender (const FirmwareImage& fw, const Options& o)
     { std::fprintf (stderr, "error: cannot write %s\n", o.outPath.c_str()); return 1; }
     std::printf ("%s: %zu frames at %d Hz, %d channels, peak %.1f dBFS, rms %.1f dBFS\n", o.outPath.c_str(), frames,
                  SoundChips::kSampleRate, channels, 20 * std::log10 (std::max (peak, 1e-9f)), 20 * std::log10 (std::max (rms, 1e-9)));
+    return 0;
+}
+
+int cmdCompare (const FirmwareImage& fw, const Options& o)
+{
+    if (o.refPath.empty() || o.ramIn.empty() || o.program < 0 || o.program > 99)
+    { std::fprintf (stderr, "error: compare needs --ref FILE.wav, --ram-in FACTORY.ram and --prog 0-99\n"); return 2; }
+
+    std::vector<float> ref;
+    int refRate = 0;
+    std::string error;
+    if (! compare::readWav (o.refPath, ref, refRate, error)) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
+    const auto a = compare::analyse (ref, refRate);
+
+    // Z1 plays the program with a probe in the register of the recording: a major triad then a
+    // single note for pitched programs, a sweep of keys for drum kits and other unpitched sounds.
+    Options r = o;
+    r.events.clear();
+    const auto press = [&] (const std::string& name, double at)
+    {
+        Event e {};
+        e.kind = Event::Switch; e.code = machine::switchCode (name); e.at = at; e.duration = 0.1;
+        r.events.push_back (e);
+    };
+    const auto note = [&] (int n, double at, double dur)
+    {
+        Event e {};
+        e.kind = Event::Note; e.code = std::clamp (n, 36, 96); e.velocity = 100; e.at = at; e.duration = dur;
+        r.events.push_back (e);
+    };
+    press ("prog", 2.6);
+    press (std::to_string (o.program / 10), 3.0);
+    press (std::to_string (o.program % 10), 3.3);
+    const int root = std::clamp (int (std::lround (a.medianNote)), 40, 84);
+    if (a.pitched())
+    {
+        // Overlapping notes of the major scale from a fifth below to an octave above.
+        double t = 4.0;
+        for (int i : { -7, -5, -3, -1, 0, 2, 4, 5, 7, 9, 11, 12 }) { note (root + i, t, 0.9); t += 0.45; }
+        for (int i : { 0, 4, 7 }) note (root + i, t + 0.2, 1.2);
+    }
+    else
+    {
+        for (int i = 0; i < 13; ++i) note (36 + 4 * i, 4.0 + 0.25 * i, 0.2);
+    }
+    r.clocks = secondsToClocks (11.0);
+    r.logFrom = 3.9;
+
+    using sound::SoundChips;
+    std::array<std::vector<float>, SoundChips::kBuses> buses, outs;
+    if (! renderAudio (fw, r, buses, outs)) return 1;
+    std::vector<float> z1 (outs[0].size());
+    for (size_t i = 0; i < z1.size(); ++i) z1[i] = 0.5f * (outs[0][i] + outs[1][i]);
+    if (! o.outPath.empty())
+    {
+        std::vector<float> st (2 * z1.size());
+        for (size_t i = 0; i < z1.size(); ++i) { st[2 * i] = outs[0][i]; st[2 * i + 1] = outs[1][i]; }
+        writeWav (o.outPath, st, 2, SoundChips::kSampleRate);
+    }
+    const auto b = compare::analyse (z1, SoundChips::kSampleRate);
+    const auto c = compare::compare (a, b);
+
+    std::printf ("program %02d  reference: %s\n", o.program, o.refPath.c_str());
+    std::printf ("  %-10s %8s %8s %9s %8s %8s\n", "", "rms dB", "pitched", "note", "tune c", "tilt");
+    std::printf ("  %-10s %8.1f %8.2f %9.2f %8.1f %8.2f   centroid %.0f Hz\n", "reference", a.rmsDb, a.voicedRatio,
+                 a.medianNote, a.tuningCents, a.tiltDbPerOctave, a.centroidHz);
+    std::printf ("  %-10s %8.1f %8.2f %9.2f %8.1f %8.2f   centroid %.0f Hz\n", "z1", b.rmsDb, b.voicedRatio,
+                 b.medianNote, b.tuningCents, b.tiltDbPerOctave, b.centroidHz);
+    std::printf ("  spectral envelope, Z1 - reference (dB, 1/3 octaves from 63 Hz):");
+    for (int i = 0; i < compare::Analysis::kBands; ++i)
+    {
+        const double e = c.envelope[size_t (i)];
+        if (i % 6 == 0) std::printf ("\n    %5.0f Hz", compare::Analysis::bandCentre (i));
+        if (std::isnan (e)) std::printf ("    .");
+        else std::printf (" %+4.0f", e);
+    }
+    std::printf ("\n  spectral distance %.1f dB, tilt %+.2f dB/oct, centroid %+.2f oct, tuning %+.1f cents\n",
+                 c.spectralDistanceDb, c.tiltDifference, c.centroidOctaves, c.tuningDifferenceCents);
+
+    if (! o.csvPath.empty())
+    {
+        const bool header = ! std::ifstream (o.csvPath).good();
+        std::ofstream csv (o.csvPath, std::ios::app);
+        if (header) csv << "program,reference,pitched,ref_note,z1_note,ref_tuning,z1_tuning,ref_tilt,z1_tilt,ref_centroid,z1_centroid,spectral_distance,tilt_diff,centroid_oct,tuning_diff\n";
+        char line[512];
+        std::snprintf (line, sizeof (line), "%02d,\"%s\",%d,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%.2f,%.2f,%.3f,%.1f\n",
+                       o.program, o.refPath.c_str(), a.pitched() ? 1 : 0, a.medianNote, b.medianNote, a.tuningCents, b.tuningCents,
+                       a.tiltDbPerOctave, b.tiltDbPerOctave, a.centroidHz, b.centroidHz, c.spectralDistanceDb,
+                       c.tiltDifference, c.centroidOctaves, c.tuningDifferenceCents);
+        csv << line;
+    }
     return 0;
 }
 
@@ -888,6 +997,7 @@ int main (int argc, char** argv)
     if (o.command == "soundlog") return cmdSoundLog (fw, o);
     if (o.command == "curves")   return cmdCurves (fw, o);
     if (o.command == "render")   return cmdRender (fw, o);
+    if (o.command == "compare")  return cmdCompare (fw, o);
     if (o.command == "analyze") return cmdAnalyze (fw, o);
     if (o.command == "xref")    return cmdXref (fw, o);
     usage();

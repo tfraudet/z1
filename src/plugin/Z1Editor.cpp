@@ -117,9 +117,10 @@ void Z1Editor::showSystemMenu()
                   [this] { chooseFactoryData(); });
     menu.addSeparator();
     if (processor_.hasCard())
-        menu.addItem ("Eject card (" + processor_.getCardFile().getFileName() + ")", [this] { cardSlotClicked(); });
+        menu.addItem ("Eject card (" + processor_.getCardFile().getFileName() + (processor_.isCardReadOnly() ? ", ROM)" : ")"),
+                      [this] { cardSlotClicked(); });
     else
-        menu.addItem ("Insert card...", processor_.isFirmwareLoaded(), false, [this] { cardSlotClicked(); });
+        addCardItems (menu);
     menu.addSeparator();
 
     juce::PopupMenu size;
@@ -182,17 +183,33 @@ void Z1Editor::cardSlotClicked()
         return;
     }
     if (! processor_.isFirmwareLoaded()) return;
+    juce::PopupMenu menu;
+    addCardItems (menu);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
+}
 
-    // Pick an existing card image, or type a new name to format a blank card.
-    chooser_ = std::make_unique<juce::FileChooser> ("Insert a PROG/SEQ DATA card (32 KB image; a new name creates a blank card)",
-                                                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.bin;*.crd");
-    chooser_->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                           [this] (const juce::FileChooser& fc)
+void Z1Editor::addCardItems (juce::PopupMenu& menu)
+{
+    const bool ready = processor_.isFirmwareLoaded();
+    menu.addItem ("Insert RAM card...", ready, false, [this] { insertCard (false); });
+    menu.addItem ("Insert ROM card (read-only)...", ready, false, [this] { insertCard (true); });
+}
+
+void Z1Editor::insertCard (bool readOnly)
+{
+    // RAM card: pick an existing image, or type a new name to get a blank card (the firmware
+    // formats it). ROM card: an existing image only, never written.
+    const auto title = readOnly ? juce::String ("Insert a PROG/SEQ DATA ROM card (32 KB image, read-only)")
+                                : juce::String ("Insert a PROG/SEQ DATA RAM card (32 KB image; a new name creates a blank card)");
+    chooser_ = std::make_unique<juce::FileChooser> (title, juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.bin;*.crd");
+    const int flags = juce::FileBrowserComponent::canSelectFiles
+                    | (readOnly ? juce::FileBrowserComponent::openMode : juce::FileBrowserComponent::saveMode);
+    chooser_->launchAsync (flags, [this, readOnly] (const juce::FileChooser& fc)
                            {
                                const auto file = fc.getResult();
                                if (file == juce::File()) return;
                                juce::String error;
-                               if (processor_.insertCard (file, error))
+                               if (processor_.insertCard (file, readOnly, error))
                                    panel_.setCardName (file.getFileNameWithoutExtension());
                                else
                                    showError ("Card not inserted", error);

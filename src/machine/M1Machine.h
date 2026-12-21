@@ -114,11 +114,18 @@ public:
     const std::vector<std::uint8_t>& ram() const noexcept { return ram_; }
     void clearRam();
 
-    /// Card slot: empty by default. A RAM card is writable.
+    /// Card slot: empty by default. A RAM card is writable; a ROM card (or a RAM card with its
+    /// protect switch on) ignores writes, which the firmware reports as a protected card.
     void insertCard (std::vector<std::uint8_t> image, bool writable);
     void removeCard();
     bool cardInserted() const noexcept { return ! card_.empty(); }
+    bool cardWritable() const noexcept { return cardWritable_; }
     const std::vector<std::uint8_t>& card() const noexcept { return card_; }
+    /// True if the card content differs from what it was at insertion / the last clear. The
+    /// firmware writes and restores card bytes on its own (RAM/ROM probe), so this compares the
+    /// content rather than flagging writes.
+    bool cardModified() const noexcept { return card_ != cardSaved_; }
+    void clearCardModified() { cardSaved_ = card_; }
 
     // --- sound chips (register files; semantics in doc/re/tg-registers.md) ---
     // Ports 0200-04FF: VDF1 (0200-02FF), pan/bus (0300-033F), VDF2 (0400-04FF):
@@ -174,6 +181,7 @@ private:
     std::vector<std::uint8_t> ram_ = std::vector<std::uint8_t> (kRamSize, 0);
     std::vector<std::uint8_t> card_;
     bool cardWritable_ = false;
+    std::vector<std::uint8_t> cardSaved_;   // content at insertion / last clearCardModified()
 
     // PPI CXD1095Q: ports A-E, then direction registers (reg 6: PA-PD nibbles, reg 7: PE).
     std::array<std::uint8_t, 8> ppi_ {};

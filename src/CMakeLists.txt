@@ -11,6 +11,7 @@ add_library(z1_core STATIC
     sound/SoundChips.cpp
     sound/Mde.cpp
     sound/OutputStage.cpp
+    sound/Resampler.cpp
     machine/Hd44780.cpp
     machine/M1Machine.cpp
     machine/FactoryReset.cpp)

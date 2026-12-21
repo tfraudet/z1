@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "cpu/V50.h"
 
+#include <algorithm>
+
 namespace z1::cpu {
 
 // ===========================================================================
@@ -367,11 +369,103 @@ void Tcu8254::clockOne (int ch)
     }
 }
 
-void Tcu8254::tick (int ticks)
+void Tcu8254::tickExact (int ticks)
 {
     for (int t = 0; t < ticks; ++t)
         for (int ch = 0; ch < 3; ++ch)
             clockOne (ch);
+}
+
+int Tcu8254::quietClocks (int ch) const noexcept
+{
+    // Clocks that only decrement CE (binary count, no output change, no reload): they can be
+    // applied in one subtraction. The clock that triggers an event goes through clockOne().
+    const auto& c = c_[std::size_t (ch)];
+    if (c.loadPending || c.bcd) return 0;
+    if (! c.counting) return 1 << 30;                 // clocks are ignored until a count is loaded
+    if (! observed_[std::size_t (ch)] && (c.mode == 2 || c.mode == 3)) return 1 << 30;   // skipPeriodic
+    const int ce = c.ce == 0 ? 65536 : c.ce;
+    switch (c.mode)
+    {
+        case 0: return c.out ? 1 << 30 : ce - 1;      // after the terminal count nothing changes
+        case 2: return ce > 2 ? ce - 2 : 0;           // events when CE reaches 1 and 0
+        case 3: return ce / 2 - 1;                    // CE is even, decremented by 2 down to 0
+        case 4: return c.out ? ce - 1 : 0;            // out low for one clock after the count
+        default: return 1 << 30;                      // modes 1 and 5: no gate, never counting
+    }
+}
+
+int Tcu8254::quietClocks() const noexcept
+{
+    return std::min ({ quietClocks (0), quietClocks (1), quietClocks (2) });
+}
+
+void Tcu8254::skipPeriodic (int ch, int clocks)
+{
+    // Same end state as `clocks` calls of clockOne() for a binary mode 2 or 3 counter, without
+    // reporting the intermediate OUT edges (nobody observes them).
+    auto& c = c_[std::size_t (ch)];
+    const int n0 = int (reloadValue (ch));
+    long long n = clocks;
+    int ce = c.ce == 0 ? 65536 : c.ce;
+    bool out = c.out;
+    if (c.mode == 2)
+    {
+        // CE counts down to 1 (OUT low for that clock), then reloads N with OUT high.
+        if (n < ce) ce -= int (n);
+        else
+        {
+            n = (n - ce) % n0;
+            ce = n0 - int (n);
+            c.nullCount = false;
+            out = true;
+        }
+        if (ce == 1) out = false;
+    }
+    else
+    {
+        // Square wave: CE goes down by 2 to 0, then OUT toggles and CE reloads (N+1 for the
+        // high half and N-1 for the low half when N is odd).
+        const bool odd = n0 & 1;
+        const auto start = [&] (bool high) { return odd ? (high ? n0 + 1 : n0 - 1) : n0; };
+        const int hi = start (true) / 2, lo = start (false) / 2;
+        if (lo == 0) { for (long long i = 0; i < n; ++i) clockOne (ch); return; }   // N = 1
+        if (n < ce / 2) ce -= int (2 * n);
+        else
+        {
+            n -= ce / 2;
+            out = ! out;
+            n %= (hi + lo);                       // a full period leaves OUT unchanged
+            while (n >= (out ? hi : lo)) { n -= (out ? hi : lo); out = ! out; }
+            ce = start (out) - int (2 * n);
+            c.nullCount = false;
+        }
+    }
+    c.ce = std::uint16_t (ce);
+    setOut (ch, out);
+}
+
+void Tcu8254::tick (int ticks)
+{
+    for (int ch = 0; ch < 3; ++ch)
+    {
+        auto& c = c_[std::size_t (ch)];
+        for (int left = ticks; left > 0;)
+        {
+            const int quiet = std::min (quietClocks (ch), left);
+            if (quiet > 0)
+            {
+                if (! observed_[std::size_t (ch)] && (c.mode == 2 || c.mode == 3) && ! c.loadPending && c.counting && ! c.bcd)
+                    skipPeriodic (ch, quiet);
+                else if (c.counting && (c.mode == 0 || c.mode == 2 || c.mode == 3 || c.mode == 4))
+                    c.ce = std::uint16_t (c.ce - (c.mode == 3 ? 2 * quiet : quiet));
+                left -= quiet;
+                continue;
+            }
+            clockOne (ch);
+            --left;
+        }
+    }
 }
 
 // ===========================================================================
@@ -469,7 +563,9 @@ std::uint8_t Scu::read (int reg)
 
 void Scu::advance (int cpuClocks, int bitClocks)
 {
-    if (bitClocks <= 0)
+    // Idle line: nothing to shift. The interrupt request only changes on register accesses
+    // (which update it) or when a character completes.
+    if (bitClocks <= 0 || (! txShifting_ && ! rxBusy_ && rxLine_.empty()))
         return;
     const std::int64_t charClocks = std::int64_t (bitClocks) * bitsPerCharacter();
 
@@ -529,6 +625,7 @@ void Scu::advance (int cpuClocks, int bitClocks)
 V50::V50 (Bus& external)
     : ext_ (external), cpu_ (*this)
 {
+    tcu_.setEdgesObserved (1, false);     // TOUT1 only clocks the SCU (its rate is what counts)
     tcu_.setOutCallback ([this] (int ch, bool level)
     {
         if (ch == 0) icu_.setInput (0, level);
@@ -546,6 +643,8 @@ void V50::reset()
     cfg_[0x0D] = 0x00;  // OPSEL: all peripherals disabled after reset
     icu_.reset();
     tcu_.reset();
+    pendingTicks_ = 0;
+    quietTicks_ = 0;
     scu_.reset();
     prescaleAcc_ = 0;
     cpu_.reset();
@@ -572,7 +671,7 @@ std::uint8_t V50::ioRead8 (std::uint16_t port)
     {
         case Unit::Config: return cfg_[std::size_t (reg)];
         case Unit::Icu:    return icu_.read (reg);
-        case Unit::Tcu:    return tcu_.read (reg);
+        case Unit::Tcu:    syncTimers(); return tcu_.read (reg);
         case Unit::Scu:    return scu_.read (reg);
         case Unit::Dmau:   return dmau_[std::size_t (reg)];
         default:           return ext_.ioRead8 (port);
@@ -586,7 +685,7 @@ void V50::ioWrite8 (std::uint16_t port, std::uint8_t v)
     {
         case Unit::Config: cfg_[std::size_t (reg)] = v; break;
         case Unit::Icu:    icu_.write (reg, v); break;
-        case Unit::Tcu:    tcu_.write (reg, v); break;
+        case Unit::Tcu:    syncTimers(); tcu_.write (reg, v); quietTicks_ = tcu_.quietClocks(); break;
         case Unit::Scu:    scu_.write (reg, v); break;
         case Unit::Dmau:   dmau_[std::size_t (reg)] = v; break;
         default:           ext_.ioWrite8 (port, v); break;
@@ -614,7 +713,10 @@ void V50::advancePeripherals (int cycles)
     prescaleAcc_ += cycles;
     const int ticks = prescaleAcc_ / pre;
     prescaleAcc_ -= ticks * pre;
-    if (ticks > 0) tcu_.tick (ticks);
+    // Timer clocks that change nothing visible are deferred; they are applied as soon as one
+    // would trigger an event (in the same instruction as before) or the timers are accessed.
+    pendingTicks_ += ticks;
+    if (pendingTicks_ > quietTicks_) syncTimers();
 
     // SCU baud clock = TOUT1 (rate generator / square wave on counter 1).
     int bitClocks = 0;

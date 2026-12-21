@@ -211,11 +211,10 @@ void Z1Processor::prepareToPlay (double sampleRate, int)
     const auto internal = size_t (std::ceil (kMaxSlice * ratio_)) + 64;
     for (auto& b : buses_) b.assign (internal, 0.0f);
     for (auto& f : fifo_) f.assign (2 * internal, 0.0f);
-    scratch_.assign (kMaxSlice, 0.0f);
     fifoCount_ = 0;
-    for (auto& r : resamplers_) r.reset();
-    // The windowed-sinc resampler delays the sound by 100 sound chip samples (3.2 ms).
-    setLatencySamples (juce::roundToInt (juce::WindowedSincInterpolator::getBaseLatency() / ratio_));
+    resampler_.prepare (ratio_, kMaxSlice);
+    // The resampler delays the sound by 32 sound chip samples (1 ms) at 44.1 kHz and above.
+    setLatencySamples (juce::roundToInt (resampler_.latency() / ratio_));
 }
 
 bool Z1Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -439,10 +438,9 @@ void Z1Processor::renderHost (float* const* outs, int n, int hostOffset, int hos
     midiOutSample_ = hostOffset;
     renderInternal (toRender - done);
 
-    // All four resamplers always run (in step), outputs 3/4 into a scratch buffer when off.
-    int used = 0;
-    for (size_t o = 0; o < fifo_.size(); ++o)
-        used = resamplers_[o].process (ratio_, fifo_[o].data(), outs[o] != nullptr ? outs[o] : scratch_.data(), n);
+    // Outputs 1-4 in lockstep; a disabled bus (null output) is kept in step but not computed.
+    const float* in[4] = { fifo_[0].data(), fifo_[1].data(), fifo_[2].data(), fifo_[3].data() };
+    const int used = resampler_.process (in, outs, n);
     const int keep = std::max (0, fifoCount_ - used);
     for (auto& f : fifo_) std::memmove (f.data(), f.data() + used, size_t (keep) * sizeof (float));
     fifoCount_ = keep;
@@ -502,42 +500,59 @@ juce::AudioProcessorEditor* Z1Processor::createEditor()
 }
 
 // --- card slot ---------------------------------------------------------------------------
-bool Z1Processor::insertCard (const juce::File& file, juce::String& error)
+bool Z1Processor::insertCard (const juce::File& file, bool readOnly, juce::String& error)
 {
     std::vector<std::uint8_t> image (z1::machine::M1Machine::kCardSize, 0xFF);
     if (file.existsAsFile())
     {
         juce::MemoryBlock data;
-        if (! file.loadFileAsData (data) || data.getSize() > image.size())
+        if (! file.loadFileAsData (data) || data.getSize() == 0 || data.getSize() > image.size())
         {
             error = "Not a 32 KB card image: " + file.getFileName();
             return false;
         }
         std::memcpy (image.data(), data.getData(), data.getSize());
+        readOnly = readOnly || ! file.hasWriteAccess();
+    }
+    else if (readOnly)
+    {
+        error = "ROM card image not found: " + file.getFullPathName();
+        return false;
     }
     if (cardFile_ != juce::File()) ejectCard();
 
     const juce::SpinLock::ScopedLockType lock (machineLock_);
     if (! machine_) { error = "No firmware loaded"; return false; }
-    machine_->insertCard (std::move (image), true);
+    machine_->insertCard (std::move (image), ! readOnly);
     cardFile_ = file;
+    cardReadOnly_ = readOnly;
     return true;
+}
+
+void Z1Processor::flushCard()
+{
+    if (cardFile_ == juce::File() || cardReadOnly_) return;
+    std::vector<std::uint8_t> image;
+    {
+        const juce::SpinLock::ScopedLockType lock (machineLock_);
+        if (! machine_ || ! machine_->cardInserted()) return;
+        // A new card is written once even if untouched, so that the file exists.
+        if (! machine_->cardModified() && cardFile_.existsAsFile()) return;
+        image = machine_->card();
+        machine_->clearCardModified();
+    }
+    cardFile_.replaceWithData (image.data(), image.size());
 }
 
 void Z1Processor::ejectCard()
 {
-    std::vector<std::uint8_t> image;
+    flushCard();
     {
         const juce::SpinLock::ScopedLockType lock (machineLock_);
-        if (machine_ && machine_->cardInserted())
-        {
-            image = machine_->card();
-            machine_->removeCard();
-        }
+        if (machine_) machine_->removeCard();
     }
-    if (! image.empty() && cardFile_ != juce::File())
-        cardFile_.replaceWithData (image.data(), image.size());
     cardFile_ = juce::File();
+    cardReadOnly_ = false;
 }
 
 // --- factory reset ------------------------------------------------------------------------
@@ -588,7 +603,12 @@ void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("master", masterVolume_->get(), nullptr);
     state.setProperty ("value", value_->get(), nullptr);
     state.setProperty ("windowScale", editorScale, nullptr);
-    if (cardFile_ != juce::File()) state.setProperty ("card", cardFile_.getFullPathName(), nullptr);
+    if (cardFile_ != juce::File())
+    {
+        flushCard();     // the project then refers to an up-to-date card file
+        state.setProperty ("card", cardFile_.getFullPathName(), nullptr);
+        state.setProperty ("cardReadOnly", cardReadOnly_, nullptr);
+    }
     {
         const juce::SpinLock::ScopedLockType lock (machineLock_);
         if (machine_)
@@ -638,7 +658,7 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
     if (const juce::String card = state.getProperty ("card").toString(); card.isNotEmpty())
     {
         juce::String error;
-        insertCard (juce::File (card), error);
+        insertCard (juce::File (card), bool (state.getProperty ("cardReadOnly", false)), error);
     }
 }
 
