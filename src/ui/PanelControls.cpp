@@ -243,7 +243,7 @@ void Joystick::paint (juce::Graphics& g)
     // its orientation (top in shadow, left lit).
     const auto t = travel();
     const auto frame = t.expanded (t.getWidth() * 0.16f, t.getHeight() * 0.02f);
-    const auto hole = t.reduced (t.getWidth() * 0.04f, t.getHeight() * 0.11f);
+    const auto hole = t.reduced (t.getWidth() * 0.11f, t.getHeight() * 0.17f);   // deep walls, small opening
     g.setColour (juce::Colour (0x90000000));
     g.fillRoundedRectangle (frame.translated (0.0f, 1.5f).expanded (1.0f), 4.0f);
     g.setColour (juce::Colour (0xff141518));
@@ -254,9 +254,12 @@ void Joystick::paint (juce::Graphics& g)
         w.startNewSubPath (a0); w.lineTo (a1); w.lineTo (b1); w.lineTo (b0); w.closeSubPath();
         g.setColour (c);
         g.fillPath (w);
+        // Darker as the wall goes down into the opening.
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0x00000000), (a0 + a1) * 0.5f, juce::Colour (0x90000000), (b0 + b1) * 0.5f, false));
+        g.fillPath (w);
     };
     const auto in = frame.reduced (2.0f);
-    wall (in.getTopLeft(), in.getTopRight(), hole.getTopRight(), hole.getTopLeft(), juce::Colour (0xff050506));
+    wall (in.getTopLeft(), in.getTopRight(), hole.getTopRight(), hole.getTopLeft(), juce::Colour (0xff0d0e10));
     wall (in.getTopLeft(), in.getBottomLeft(), hole.getBottomLeft(), hole.getTopLeft(), juce::Colour (0xff2b2c30));
     wall (in.getTopRight(), in.getBottomRight(), hole.getBottomRight(), hole.getTopRight(), juce::Colour (0xff121315));
     wall (in.getBottomLeft(), in.getBottomRight(), hole.getBottomRight(), hole.getBottomLeft(), juce::Colour (0xff1c1d20));
@@ -267,16 +270,156 @@ void Joystick::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0x1cffffff));
     g.drawLine (hole.getX(), hole.getBottom(), hole.getRight(), hole.getBottom(), 0.8f);
 
-    // Stick.
+    // Gimbal seen from above. The up/down axis is a thick horizontal cylinder across the opening,
+    // with a window cut in its top that lets the stick swing left/right. Inside it, seen through
+    // the window, the left/right axis: a smaller cylinder whose axis runs up/down. Each one's
+    // reflection moves as it rolls. The stick rises from the inner cylinder, in the centre.
     const juce::Point<float> c (t.getCentreX() + pos_.x * t.getWidth() * 0.5f, t.getCentreY() + pos_.y * t.getHeight() * 0.5f);
-    const float r = t.getWidth() * 0.15f;
-    g.setColour (juce::Colour (0x90000000));
-    g.fillEllipse (juce::Rectangle<float> (r * 2.2f, r * 2.2f).withCentre (c.translated (r * 0.25f, r * 0.35f)));
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff55565c), c.translated (-r * 0.6f, -r * 0.6f),
-                                             juce::Colour (0xff0e0f11), c.translated (r, r), true));
-    g.fillEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c));
-    g.setColour (juce::Colour (0x40ffffff));
-    g.drawEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c).reduced (0.5f), 0.7f);
+    const float r = t.getWidth() * 0.13f;                               // stick radius
+    const juce::Point<float> pivot = t.getCentre();
+    // The cylinders turn about their own axes, through the centre: their surface features (the
+    // window, the socket) move with the tilt and foreshorten, while their reflections, which depend
+    // on the light, stay put. `kArm` = cylinder radius / stick length.
+    constexpr float kArm = 0.3f;
+    const auto lean = [] (float p) { return std::cos (std::asin (juce::jlimit (-1.0f, 1.0f, p * 0.45f))); };
+    const float halfT = t.getHeight() * 0.5f;
+    const juce::Point<float> surface (pivot.x, pivot.y + pos_.y * halfT * kArm);      // window centre
+    const juce::Point<float> base (pivot.x + pos_.x * halfT * kArm, surface.y);       // where the stick comes out
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (hole.toNearestInt());
+
+        // Shading across a cylinder (0..1 from one edge to the other), reflection at `spot`.
+        const auto cylinder = [] (juce::Point<float> e0, juce::Point<float> e1, double spot, float level)
+        {
+            spot = juce::jlimit (0.12, 0.6, spot);
+            const auto lit = [level] (juce::uint32 argb) { return juce::Colour (argb).withMultipliedBrightness (level); };
+            juce::ColourGradient grad (juce::Colour (0xff040405), e0, juce::Colour (0xff040405), e1, false);
+            grad.addColour (spot - 0.10, lit (0xff222327));
+            grad.addColour (spot, lit (0xff74777e));
+            grad.addColour (spot + 0.12, lit (0xff2e3034));
+            grad.addColour (0.55, lit (0xff1c1d20));
+            grad.addColour (0.86, lit (0xff34363a));                    // light bounced from the floor
+            grad.addColour (0.95, lit (0xff141517));
+            return grad;
+        };
+
+        // Outer cylinder (up/down): it fills the opening, the sloped walls of the housing come
+        // down onto it and its ends go in under the side walls.
+        // The cylinder is much bigger than the opening: only the middle of its curve shows, so
+        // its shading never reaches its dark silhouette edges, which are hidden under the walls.
+        const auto outer = hole;
+        {
+            const float cylR = hole.getHeight() * 0.85f;
+            const juce::Point<float> e0 (hole.getX(), pivot.y - cylR), e1 (hole.getX(), pivot.y + cylR);
+            const auto at = [&] (float y) { return double ((y - e0.y) / (e1.y - e0.y)); };
+            const double top = at (hole.getY()), bottom = at (hole.getBottom());
+            const double spot = top + (bottom - top) * 0.14;
+            juce::ColourGradient grad (juce::Colour (0xff060607), e0, juce::Colour (0xff060607), e1, false);
+            grad.addColour (top, juce::Colour (0xff1a1b1e));
+            grad.addColour (spot, juce::Colour (0xff6e7178));
+            grad.addColour (spot + 0.06, juce::Colour (0xff2c2e32));
+            grad.addColour (0.5, juce::Colour (0xff1a1b1e));
+            grad.addColour (top + (bottom - top) * 0.88, juce::Colour (0xff303236));   // bounced light
+            grad.addColour (bottom, juce::Colour (0xff141517));
+            g.setGradientFill (grad);
+        }
+        g.fillRect (outer);
+        // Shadow of the walls where they meet the cylinder (deeper under the top wall).
+        const auto edgeShadow = [&] (juce::Point<float> from, juce::Point<float> to, juce::Rectangle<float> area, juce::uint32 argb)
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (argb), from, juce::Colour (0x00000000), to, false));
+            g.fillRect (area);
+        };
+        const float e = 4.0f;
+        edgeShadow (outer.getTopLeft(), outer.getTopLeft().translated (0.0f, e), outer.withHeight (e), 0xb0000000);
+        edgeShadow (outer.getBottomLeft(), outer.getBottomLeft().translated (0.0f, -e * 0.6f), outer.withTop (outer.getBottom() - e * 0.6f), 0x80000000);
+        edgeShadow (outer.getTopLeft(), outer.getTopLeft().translated (e, 0.0f), outer.withWidth (e), 0x90000000);
+        edgeShadow (outer.getTopRight(), outer.getTopRight().translated (-e, 0.0f), outer.withLeft (outer.getRight() - e), 0x90000000);
+        // Rim of the opening: the walls end with a thin edge lying over the cylinder.
+        g.setColour (juce::Colour (0xff000000));
+        g.drawRect (outer, 1.0f);
+
+        // Window in its top, long left/right for the stick's travel.
+        const auto window = juce::Rectangle<float> (outer.getWidth() * 0.66f, outer.getHeight() * 0.56f * lean (pos_.y)).withCentre (surface);
+        g.setColour (juce::Colour (0xff010101));
+        g.fillRoundedRectangle (window, window.getHeight() * 0.3f);
+        {
+            juce::Graphics::ScopedSaveState inside (g);
+            juce::Path w;
+            w.addRoundedRectangle (window, window.getHeight() * 0.3f);
+            g.reduceClipRegion (w);
+
+            // Inner cylinder (left/right), a vertical band seen through the window, slightly darker
+            // since it sits deeper.
+            const auto inner = juce::Rectangle<float> (r * 4.2f, window.getHeight()).withCentre (surface);
+            g.setGradientFill (cylinder (inner.getTopLeft(), inner.getTopRight(), 0.32, 0.85f));
+            g.fillRect (inner);
+            // Shadow of the window's upper edge, and the thickness of the outer cylinder's wall.
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xc0000000), 0.0f, window.getY(), juce::Colour (0x00000000), 0.0f, window.getY() + window.getHeight() * 0.35f, false));
+            g.fillRect (window);
+        }
+        g.setColour (juce::Colour (0x30ffffff));                        // lit lower lip of the window
+        g.drawLine (window.getX() + 3.0f, window.getBottom() - 0.4f, window.getRight() - 3.0f, window.getBottom() - 0.4f, 0.8f);
+        g.setColour (juce::Colour (0xff000000));
+        g.drawRoundedRectangle (window, window.getHeight() * 0.3f, 0.8f);
+
+        // Socket in the inner cylinder where the stick goes in.
+        const auto socket = juce::Rectangle<float> (r * 2.15f * lean (pos_.x), r * 2.15f * lean (pos_.y)).withCentre (base);
+        g.setColour (juce::Colour (0xff050506));
+        g.fillEllipse (socket);
+        g.setColour (juce::Colour (0x22ffffff));
+        g.drawEllipse (socket.reduced (0.5f), 0.7f);
+    }
+
+    // Stick: a straight metal rod of constant diameter, seen from above. Its length on screen
+    // grows with the tilt; the flat machined top is at the knob position, under the mouse.
+    const auto axis = c - base;
+    const float len = axis.getDistanceFromOrigin();
+    const auto n = len > 0.5f ? juce::Point<float> (-axis.y, axis.x) / len : juce::Point<float> (1.0f, 0.0f);
+    {
+        juce::Path rod;
+        rod.startNewSubPath (base + n * r);
+        rod.lineTo (c + n * r);
+        rod.lineTo (c - n * r);
+        rod.lineTo (base - n * r);
+        rod.closeSubPath();
+        g.setColour (juce::Colour (0x80000000));                        // shadow on the gimbal
+        g.fillPath (rod, juce::AffineTransform::translation (r * 0.35f, r * 0.45f));
+        if (len > 0.5f)
+        {
+            juce::ColourGradient metal (juce::Colour (0xff0c0d0f), base + n * r, juce::Colour (0xff0c0d0f), base - n * r, false);
+            metal.addColour (0.28, juce::Colour (0xff74777d));
+            metal.addColour (0.45, juce::Colour (0xff35373b));
+            metal.addColour (0.80, juce::Colour (0xff1b1c1f));
+            g.setGradientFill (metal);
+            g.fillPath (rod);
+            // The lower part of the rod goes down into the socket, out of the light.
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xd0000000), base, juce::Colour (0x00000000), base + axis * juce::jmin (1.0f, r * 2.5f / len), false));
+            g.fillPath (rod);
+            // Grip grooves near the top, visible once the rod leans enough.
+            if (len > r * 2.5f)
+            {
+                const auto dir = axis / len;
+                g.setColour (juce::Colour (0x90000000));
+                for (int i = 1; i <= 3; ++i)
+                {
+                    const auto p = c - dir * (r * (1.1f + 0.45f * float (i)));
+                    g.drawLine ({ p + n * r * 0.95f, p - n * r * 0.95f }, 0.9f);
+                }
+            }
+        }
+    }
+    // Machined top of the stick: flat disc with a chamfer.
+    const auto top = juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (c);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2b2f), top.getX(), top.getY(), juce::Colour (0xff0e0f11), top.getRight(), top.getBottom(), false));
+    g.fillEllipse (top);
+    const auto face = top.reduced (r * 0.22f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff9a9da3), face.getCentre().translated (-r * 0.35f, -r * 0.35f),
+                                             juce::Colour (0xff3c3e43), face.getCentre().translated (r * 0.8f, r * 0.8f), true));
+    g.fillEllipse (face);
+    g.setColour (juce::Colour (0x50ffffff));
+    g.drawEllipse (top.reduced (0.5f), 0.7f);
 }
 
 void Joystick::moveTo (juce::Point<float> p)

@@ -24,7 +24,7 @@ const auto kZoomMaster = zoom (135, 104, 30, 80);
 const auto kZoomModes  = zoom (330, 124, 160, 96);
 const auto kZoomLcd    = zoom (440, 124, 310, 96);
 const auto kZoomRight  = zoom (1095, 124, 1100, 96);                    // numeric pad and sequencer keys
-const auto kZoomCard   = zoom (1096, 52, 1100, 44);
+const auto kZoomCard   = zoom (1096, 52, 1100, 32);
 const juce::Rectangle<float> kLcdWindow { 440, 124, 640, 140 };
 // Lower section: end cheeks, joystick platform, keyboard, and the rounded front lip.
 constexpr float kLowerTop = 310.0f;                    // bottom edge of the upper panel
@@ -240,14 +240,15 @@ void PanelView::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff0b0b0c));
     g.fillRect (juce::Rectangle<float> (body.getX(), kLowerTop, body.getWidth(), kLipBottom - kLowerTop));
 
-    // Vertical shading of the cheeks and of the joystick platform: flat face, darkening at the
-    // bottom where it rolls under the case.
+    // Vertical shading of the cheeks, the joystick platform and the lip under the keys: the same
+    // painted metal as the upper panel (same grey), flat, darkening at the bottom where it rolls
+    // under the case.
     const auto cheekShade = [] (juce::Rectangle<float> r)
     {
-        juce::ColourGradient shade (juce::Colour (0xff2a2d30), 0.0f, r.getY(), juce::Colour (0xff060607), 0.0f, r.getBottom(), false);
-        shade.addColour (0.06, juce::Colour (0xff36393d));
-        shade.addColour (0.82, juce::Colour (0xff33363a));
-        shade.addColour (0.93, juce::Colour (0xff1b1c1f));
+        juce::ColourGradient shade (juce::Colour (0xff27282c), 0.0f, r.getY(), juce::Colour (0xff060607), 0.0f, r.getBottom(), false);
+        shade.addColour (0.06, colours::chassisTop);
+        shade.addColour (0.82, juce::Colour (0xff2a2b2f));
+        shade.addColour (0.93, juce::Colour (0xff18191b));
         return shade;
     };
     // Front lip under the keys (from the joystick platform to the right cheek): the bottom of the
