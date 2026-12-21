@@ -57,9 +57,11 @@ jobs:
           auval -v aumu Z1__ Zazr
 
       - name: Package
+        id: package
         run: |
           tools/make-pkg.sh
           VERSION=$(sed -nE 's/^project\(Z1 VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p dist
           # ditto keeps the bundles' permissions and symlinks (upload-artifact does not).
           ditto -c -k --keepParent build/Z1_artefacts/Release/VST3/Z1.vst3 dist/Z1-$VERSION-macOS-VST3.zip
@@ -70,7 +72,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Z1-macOS
+          name: Z1-${{ steps.package.outputs.version }}-universal-macos.zip
           path: dist/*
           if-no-files-found: error
 
@@ -91,9 +93,11 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Package
+        id: package
         shell: pwsh
         run: |
           $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(Z1 VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          "version=$version" >> $env:GITHUB_OUTPUT
           $art = "build/Z1_artefacts/Release"
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path "$art/VST3/Z1.vst3" -DestinationPath "dist/Z1-$version-Windows-VST3.zip"
@@ -102,7 +106,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Z1-Windows
+          name: Z1-${{ steps.package.outputs.version }}-x64-windows.zip
           path: dist/*
           if-no-files-found: error
 
