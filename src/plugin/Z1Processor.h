@@ -48,7 +48,8 @@ public:
     static juce::File supportDirectory();
     /// Default folder of the user-supplied ROM dumps: <support>/roms (or its "korgm1" subfolder).
     static juce::File defaultRomDirectory();
-    /// Machine-wide preferences (ROM folder chosen with SYSTEM), shared by all instances.
+    /// Machine-wide preferences (ROM folder chosen with SYSTEM, last window scale), shared by
+    /// all instances.
     static std::unique_ptr<juce::PropertiesFile> preferences();
     juce::File getRomDirectory() const { return romDirectory_; }
     void setRomDirectory (const juce::File& dir);
@@ -83,8 +84,14 @@ public:
     juce::AudioParameterFloat& joystickY() noexcept { return *joystickY_; }
     juce::AudioParameterFloat& valueSlider() noexcept { return *value_; }
 
-    /// Editor window scale (saved with the state).
-    float editorScale = 0.75f;
+    static constexpr float kMinEditorScale = 0.5f, kMaxEditorScale = 2.0f;
+    /// Editor window scale: saved with the state. A new instance starts with the last scale
+    /// chosen by the user in any instance (preferences).
+    std::atomic<float> editorScale { 0.75f };
+    /// Set when a restored state changes editorScale, for an editor that is already open.
+    std::atomic<bool> editorScaleRestored { false };
+    /// Makes `scale` the default of new instances (message thread).
+    static void saveDefaultEditorScale (float scale);
 
     /// Clears the memory and reloads the factory data from an ALL DATA SysEx file
     /// (runs in the background; `done` is called on the message thread).

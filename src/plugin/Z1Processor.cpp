@@ -29,6 +29,9 @@ Z1Processor::Z1Processor()
     else
         romDirectory_ = defaultRomDirectory();
 
+    editorScale = juce::jlimit (kMinEditorScale, kMaxEditorScale,
+                                float (preferences()->getDoubleValue ("windowScale", editorScale.load())));
+
     addParameter (masterVolume_ = new juce::AudioParameterFloat (juce::ParameterID { "master", 1 }, "Master Volume",
                                                                   juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f));
     addParameter (joystickX_ = new juce::AudioParameterFloat (juce::ParameterID { "joystickX", 1 }, "Joystick X (Pitch)",
@@ -67,6 +70,13 @@ std::unique_ptr<juce::PropertiesFile> Z1Processor::preferences()
     // Opened on demand (rarely used), so no object outlives the JUCE message thread.
     return std::make_unique<juce::PropertiesFile> (supportDirectory().getChildFile ("Preferences.settings"),
                                                    juce::PropertiesFile::Options());
+}
+
+void Z1Processor::saveDefaultEditorScale (float scale)
+{
+    auto prefs = preferences();
+    prefs->setValue ("windowScale", double (scale));
+    prefs->saveIfNeeded();
 }
 
 void Z1Processor::setRomDirectory (const juce::File& dir)
@@ -602,7 +612,7 @@ void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("version", 2, nullptr);
     state.setProperty ("master", masterVolume_->get(), nullptr);
     state.setProperty ("value", value_->get(), nullptr);
-    state.setProperty ("windowScale", editorScale, nullptr);
+    state.setProperty ("windowScale", editorScale.load(), nullptr);
     if (cardFile_ != juce::File())
     {
         flushCard();     // the project then refers to an up-to-date card file
@@ -629,7 +639,11 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
 
     if (state.hasProperty ("master")) *masterVolume_ = float (state.getProperty ("master"));
     if (state.hasProperty ("value")) *value_ = float (state.getProperty ("value"));
-    if (state.hasProperty ("windowScale")) editorScale = juce::jlimit (0.5f, 2.0f, float (state.getProperty ("windowScale")));
+    if (state.hasProperty ("windowScale"))
+    {
+        editorScale = juce::jlimit (kMinEditorScale, kMaxEditorScale, float (state.getProperty ("windowScale")));
+        editorScaleRestored = true;     // an open editor applies it from its timer
+    }
 
     juce::MemoryBlock ram;
     if (ram.fromBase64Encoding (state.getProperty ("ram").toString())
