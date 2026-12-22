@@ -38,7 +38,7 @@ const formats = (asset) => asset.format === 'Installer' ? t.installer : asset.fo
         <div class="download-head"><span>{t.latest}</span><span class="release-version">{release?.version ?? '—'}</span></div>
         {release ? <>
           {['macOS', 'Windows'].map((platform) => <div class="platform">
-            <div class="platform-title"><h3>{platform}</h3><span>{platform === 'macOS' ? t.universal : t.x64}</span></div>
+            <div class="platform-title"><h3 class="platform-heading"><Icon name={platform === 'macOS' ? 'fa6-brands:apple' : 'fa6-brands:windows'} aria-hidden="true" /> {platform}</h3><span>{platform === 'macOS' ? t.universal : t.x64}</span></div>
             <div class="download-list">{release.assets.filter((asset) => asset.platform === platform).map((asset) => asset.url
               ? <a href={asset.url} data-umami-event="download" data-umami-event-platform={asset.platform} data-umami-event-format={asset.format} data-umami-event-version={release.version}><span>{formats(asset)}</span><Icon name="fa6-solid:download" aria-hidden="true" /></a>
               : <span class="unavailable"><span>{formats(asset)}</span><span>{t.unavailable}</span></span>)}</div>
