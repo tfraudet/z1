@@ -10,7 +10,14 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Changes that cannot affect the binaries. Path filters are not evaluated for tag
+    # pushes, so a release is always built.
+    paths-ignore: &non-binary
+      - "website/**"
+      - ".github/workflows/pages.yml"
+      - "**/*.md"
   pull_request:
+    paths-ignore: *non-binary
   workflow_dispatch:
 
 concurrency:
