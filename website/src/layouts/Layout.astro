@@ -9,6 +9,8 @@ const otherPath = page === 'docs' ? docsPath(lang === 'en' ? 'fr' : 'en') : home
 const enPath = page === 'docs' ? docsPath('en') : homePath('en');
 const frPath = page === 'docs' ? docsPath('fr') : homePath('fr');
 const canonical = new URL(url(lang === 'fr' ? frPath : enPath), Astro.site);
+// Set by .github/workflows/pages.yml from the UMAMI_WEBSITE_ID repository variable; no tracking when unset
+const umamiWebsiteId = import.meta.env.PROD ? import.meta.env.UMAMI_WEBSITE_ID : undefined;
 ---
 <!doctype html>
 <html lang={lang}>
@@ -23,6 +25,23 @@ const canonical = new URL(url(lang === 'fr' ? frPath : enPath), Astro.site);
     <link rel="alternate" hreflang="fr" href={new URL(url(frPath), Astro.site)} />
     <link rel="alternate" hreflang="x-default" href={new URL(url(enPath), Astro.site)} />
     <title>{title} — Z1 Music Workstation</title>
+    {umamiWebsiteId && (
+      <>
+        {/* The Umami website ID can be shared with other sites: tag every hit as Z1 */}
+        <script is:inline define:vars={{ lang }}>
+          window.umamiConfig = {
+            beforeSend: (type, payload) => ({
+              ...payload,
+              data: { ...payload.data, site: 'z1', lang },
+            }),
+          };
+        </script>
+        <script is:inline defer src="https://cloud.umami.is/script.js"
+                data-website-id={umamiWebsiteId}
+                data-domains={new URL(Astro.site).hostname}
+                data-tag="z1"></script>
+      </>
+    )}
   </head>
   <body>
     <a class="skip" href="#main">{lang === 'fr' ? 'Aller au contenu' : 'Skip to content'}</a>
@@ -43,7 +62,7 @@ const canonical = new URL(url(lang === 'fr' ? frPath : enPath), Astro.site);
       <div class="wrap footer-grid">
         <div><a class="footer-brand" href={url(homePath(lang))}>Z1<span>.</span></a><p>{t.footerTag}</p></div>
         <p class="footer-disclaimer">{t.independent}<br /><br />Z1: MIT · JUCE: AGPLv3 / commercial · VST3 SDK: MIT<br /><a href="https://fontawesome.com">Font Awesome</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
-        <div class="footer-links"><a href={url(docsPath(lang))}>{t.navDocs}</a><a href="https://github.com/tfraudet/z1">{t.source} <Icon name="fa6-solid:arrow-up-right-from-square" aria-hidden="true" /></a></div>
+        <div class="footer-links"><a href={url(docsPath(lang))}>{t.navDocs}</a><a href="https://github.com/tfraudet/z1" data-umami-event="footer-source">{t.source} <Icon name="fa6-solid:arrow-up-right-from-square" aria-hidden="true" /></a></div>
       </div>
       <div class="wrap footer-bottom"><span>© ZAZART / Z1</span><span>SOFTWARE INSTRUMENT · 001</span></div>
     </footer>

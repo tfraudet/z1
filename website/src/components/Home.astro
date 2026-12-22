@@ -16,7 +16,7 @@ const formats = (asset) => asset.format === 'Installer' ? t.installer : asset.fo
       <h1 set:html={t.heroTitle} />
       <div class="hero-copy">
         <p class="hero-description">{t.heroText}</p>
-        <div class="actions"><a class="button button-primary" href="#download">{t.navDownload} <Icon name="fa6-solid:download" aria-hidden="true" /></a><a class="text-link" href={url(docsPath(lang))}>{t.viewGuide} <Icon name="fa6-solid:book-open" aria-hidden="true" /></a></div>
+        <div class="actions"><a class="button button-primary" href="#download" data-umami-event="hero-download">{t.navDownload} <Icon name="fa6-solid:download" aria-hidden="true" /></a><a class="text-link" href={url(docsPath(lang))}>{t.viewGuide} <Icon name="fa6-solid:book-open" aria-hidden="true" /></a></div>
       </div>
     </div>
     <figure class="instrument" id="instrument">
@@ -40,7 +40,7 @@ const formats = (asset) => asset.format === 'Installer' ? t.installer : asset.fo
           {['macOS', 'Windows'].map((platform) => <div class="platform">
             <div class="platform-title"><h3>{platform}</h3><span>{platform === 'macOS' ? t.universal : t.x64}</span></div>
             <div class="download-list">{release.assets.filter((asset) => asset.platform === platform).map((asset) => asset.url
-              ? <a href={asset.url}><span>{formats(asset)}</span><Icon name="fa6-solid:download" aria-hidden="true" /></a>
+              ? <a href={asset.url} data-umami-event="download" data-umami-event-platform={asset.platform} data-umami-event-format={asset.format} data-umami-event-version={release.version}><span>{formats(asset)}</span><Icon name="fa6-solid:download" aria-hidden="true" /></a>
               : <span class="unavailable"><span>{formats(asset)}</span><span>{t.unavailable}</span></span>)}</div>
           </div>)}
           <a class="release-link" href={release.url}>{t.releaseNotes} <Icon name="fa6-solid:arrow-up-right-from-square" aria-hidden="true" /></a>

@@ -51,10 +51,13 @@ jobs:
         working-directory: website
       - run: npm test
         working-directory: website
+      # UMAMI_WEBSITE_ID (Settings > Secrets and variables > Actions > Variables)
+      # enables the Umami analytics script; without it the site has no tracking.
       - run: npm run build
         working-directory: website
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UMAMI_WEBSITE_ID: ${{ vars.UMAMI_WEBSITE_ID }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
