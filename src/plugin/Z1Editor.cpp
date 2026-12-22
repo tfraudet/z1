@@ -2,7 +2,7 @@
 #include "plugin/Z1Editor.h"
 
 namespace {
-constexpr float kMinScale = 0.5f, kMaxScale = 2.0f;
+constexpr float kMinScale = Z1Processor::kMinEditorScale, kMaxScale = Z1Processor::kMaxEditorScale;
 }
 
 Z1Editor::Z1Editor (Z1Processor& p)
@@ -42,6 +42,7 @@ Z1Editor::Z1Editor (Z1Processor& p)
 
     // Read the saved scale first: configuring the resize limits resizes the window,
     // and resized() records the current scale.
+    processor_.editorScaleRestored = false;
     const float scale = processor_.editorScale;
     const float w = float (z1::ui::PanelView::kWidth), h = float (z1::ui::PanelView::kHeight);
     setResizable (true, true);
@@ -55,14 +56,22 @@ Z1Editor::Z1Editor (Z1Processor& p)
     timerCallback();
 }
 
-Z1Editor::~Z1Editor() = default;
+Z1Editor::~Z1Editor()
+{
+    // Closed before the timer could save the scale.
+    if (scaleChosen_) Z1Processor::saveDefaultEditorScale (processor_.editorScale);
+}
 
 void Z1Editor::resized()
 {
     const float scale = float (getWidth()) / float (z1::ui::PanelView::kWidth);
     panel_.setTransform (juce::AffineTransform::scale (scale));
     panel_.setBounds (0, 0, z1::ui::PanelView::kWidth, z1::ui::PanelView::kHeight);
-    if (ready_) processor_.editorScale = scale;
+    // A restored scale not applied yet must not be overwritten by the current one.
+    if (! ready_ || processor_.editorScaleRestored) return;
+    processor_.editorScale = scale;
+    // Dragged by the user, as opposed to a size imposed by the host (e.g. display scaling).
+    if (juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) scaleChosen_ = true;
 }
 
 void Z1Editor::setScale (float scale)
@@ -72,8 +81,25 @@ void Z1Editor::setScale (float scale)
              juce::roundToInt (float (z1::ui::PanelView::kHeight) * scale));
 }
 
+void Z1Editor::updateScale()
+{
+    if (processor_.editorScaleRestored.exchange (false))
+    {
+        scaleChosen_ = false;
+        setScale (processor_.editorScale);
+    }
+    // Written once the mouse is released, not at each step of a drag.
+    if (scaleChosen_ && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown())
+    {
+        scaleChosen_ = false;
+        Z1Processor::saveDefaultEditorScale (processor_.editorScale);
+    }
+}
+
 void Z1Editor::timerCallback()
 {
+    updateScale();
+
     if (! panel_.isDraggingMaster()) panel_.setMasterVolume (processor_.masterVolume().get());
     panel_.setJoystick (processor_.joystickX().get(), processor_.joystickY().get());
     panel_.setValueSlider (processor_.valueSlider().get());
@@ -128,7 +154,7 @@ void Z1Editor::showSystemMenu()
     {
         const float s = float (percent) / 100.0f;
         size.addItem (juce::String (percent) + " %", true, std::abs (processor_.editorScale - s) < 0.01f,
-                      [this, s] { setScale (s); });
+                      [this, s] { setScale (s); scaleChosen_ = true; });
     }
     menu.addSubMenu ("Window size", size);
     menu.addSeparator();

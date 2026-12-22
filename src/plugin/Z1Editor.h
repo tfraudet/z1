@@ -28,6 +28,7 @@ private:
     void showError (const juce::String& title, const juce::String& message);
     void showAbout();
     void setScale (float scale);
+    void updateScale();
 
     Z1Processor& processor_;
     z1::ui::PanelView panel_;
@@ -38,6 +39,7 @@ private:
     bool loadingShown_ = false;  // "loading the factory data" message on the LCD
     bool lastFirmwareLoaded_ = false;
     bool ready_ = false;         // constructed: resized() may record the window scale
+    bool scaleChosen_ = false;   // resized by the user: to be saved as the default scale
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Z1Editor)
 };
