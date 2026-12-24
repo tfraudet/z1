@@ -3,7 +3,7 @@
 
 #include "ui/LcdFont.h"
 
-namespace z1::ui {
+namespace za0::ui {
 
 namespace {
 constexpr int kColumns = 40;
@@ -18,7 +18,7 @@ LcdDisplay::LcdDisplay()
     startTimer (400);          // HD44780 blink period is ~0.4 s per phase at 270 kHz
 }
 
-void LcdDisplay::setState (const Z1DisplayState& s)
+void LcdDisplay::setState (const Za0DisplayState& s)
 {
     state_ = s;
     showMessage_ = false;
@@ -27,7 +27,7 @@ void LcdDisplay::setState (const Z1DisplayState& s)
 
 void LcdDisplay::setMessage (const juce::String& line1, const juce::String& line2)
 {
-    Z1DisplayState s;
+    Za0DisplayState s;
     s.chars.fill (0x20);
     const juce::String lines[2] = { line1, line2 };
     for (int r = 0; r < kRows; ++r)
@@ -122,4 +122,4 @@ void LcdDisplay::paint (juce::Graphics& g)
     g.fillRect (b);
 }
 
-} // namespace z1::ui
+} // namespace za0::ui

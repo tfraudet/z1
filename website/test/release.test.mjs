@@ -3,12 +3,12 @@ import test from 'node:test';
 import { downloads, getLatestRelease, getReleaseForSite, mapRelease } from '../src/lib/release.mjs';
 
 const names = [
-  'Z1-1.0.1-macOS.pkg', 'Z1-1.0.1-macOS-VST3.zip', 'Z1-1.0.1-macOS-AU.zip',
-  'Z1-1.0.1-macOS-Standalone.zip', 'Z1-1.0.1-Windows-VST3.zip',
-  'Z1-1.0.1-Windows-Standalone.zip',
+  'ZA0-1.0.1-macOS.pkg', 'ZA0-1.0.1-macOS-VST3.zip', 'ZA0-1.0.1-macOS-AU.zip',
+  'ZA0-1.0.1-macOS-Standalone.zip', 'ZA0-1.0.1-Windows-VST3.zip',
+  'ZA0-1.0.1-Windows-Standalone.zip',
 ];
 const release = {
-  tag_name: 'v1.0.1', html_url: 'https://github.com/tfraudet/z1/releases/tag/v1.0.1',
+  tag_name: 'v1.0.1', html_url: 'https://github.com/tfraudet/za0/releases/tag/v1.0.1',
   draft: false, prerelease: false,
   assets: names.map((name) => ({ name, browser_download_url: `https://example.com/${name}` })),
 };
@@ -18,6 +18,12 @@ test('maps all six actual assets, independent of tag version', () => {
   const result = mapRelease({ ...release, tag_name: 'v-different' });
   assert.equal(result.assets.length, downloads.length);
   assert.deepEqual(result.assets.map((asset) => asset.url), names.map((name) => `https://example.com/${name}`));
+});
+test('maps the assets of the releases published as Z1', () => {
+  const oldNames = names.map((name) => name.replace(/^ZA0-/, 'Z1-'));
+  const assets = oldNames.map((name) => ({ name, browser_download_url: `https://example.com/${name}` }));
+  assert.deepEqual(mapRelease({ ...release, assets }).assets.map((asset) => asset.url),
+    oldNames.map((name) => `https://example.com/${name}`));
 });
 test('marks missing assets and rejects duplicate or unstable releases', () => {
   assert.equal(mapRelease({ ...release, assets: [] }).assets[0].url, null);

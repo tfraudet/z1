@@ -1,4 +1,4 @@
-const repository = 'tfraudet/z1';
+const repository = 'tfraudet/za0';
 const api = `https://api.github.com/repos/${repository}`;
 
 class RepositoryAccessError extends Error {
@@ -15,13 +15,14 @@ class ReleaseAccessError extends Error {
   }
 }
 
+// Releases up to 1.0.1 were published under the former name, Z1.
 export const downloads = [
-  { id: 'mac-installer', platform: 'macOS', format: 'Installer', pattern: /^Z1-.+-macOS\.pkg$/ },
-  { id: 'mac-vst3', platform: 'macOS', format: 'VST3', pattern: /^Z1-.+-macOS-VST3\.zip$/ },
-  { id: 'mac-au', platform: 'macOS', format: 'AU', pattern: /^Z1-.+-macOS-AU\.zip$/ },
-  { id: 'mac-standalone', platform: 'macOS', format: 'Standalone', pattern: /^Z1-.+-macOS-Standalone\.zip$/ },
-  { id: 'win-vst3', platform: 'Windows', format: 'VST3', pattern: /^Z1-.+-Windows-VST3\.zip$/ },
-  { id: 'win-standalone', platform: 'Windows', format: 'Standalone', pattern: /^Z1-.+-Windows-Standalone\.zip$/ },
+  { id: 'mac-installer', platform: 'macOS', format: 'Installer', pattern: /^(?:ZA0|Z1)-.+-macOS\.pkg$/ },
+  { id: 'mac-vst3', platform: 'macOS', format: 'VST3', pattern: /^(?:ZA0|Z1)-.+-macOS-VST3\.zip$/ },
+  { id: 'mac-au', platform: 'macOS', format: 'AU', pattern: /^(?:ZA0|Z1)-.+-macOS-AU\.zip$/ },
+  { id: 'mac-standalone', platform: 'macOS', format: 'Standalone', pattern: /^(?:ZA0|Z1)-.+-macOS-Standalone\.zip$/ },
+  { id: 'win-vst3', platform: 'Windows', format: 'VST3', pattern: /^(?:ZA0|Z1)-.+-Windows-VST3\.zip$/ },
+  { id: 'win-standalone', platform: 'Windows', format: 'Standalone', pattern: /^(?:ZA0|Z1)-.+-Windows-Standalone\.zip$/ },
 ];
 
 export function mapRelease(release) {

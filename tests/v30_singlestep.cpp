@@ -20,11 +20,11 @@
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
-using z1::cpu::V30;
+using za0::cpu::V30;
 
 namespace {
 
-class TestBus final : public z1::cpu::Bus
+class TestBus final : public za0::cpu::Bus
 {
 public:
     std::vector<std::uint8_t> ram = std::vector<std::uint8_t> (1 << 20, 0);

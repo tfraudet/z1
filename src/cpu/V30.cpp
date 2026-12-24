@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "cpu/V30.h"
 
-namespace z1::cpu {
+namespace za0::cpu {
 
 // Clock costs are an approximation of the V30 timings (16-bit bus, no wait states):
 // a base cost per instruction, +2 for an effective-address calculation and +4 per
@@ -1153,4 +1153,4 @@ void V30::executeExtended()
     }
 }
 
-} // namespace z1::cpu
+} // namespace za0::cpu

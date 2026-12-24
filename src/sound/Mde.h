@@ -27,7 +27,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace z1::sound {
+namespace za0::sound {
 
 class Mde
 {
@@ -101,4 +101,4 @@ private:
     std::array<std::uint32_t, 4> phase_ {}; // LFO phases: [slot * 2 + lfo]
 };
 
-} // namespace z1::sound
+} // namespace za0::sound

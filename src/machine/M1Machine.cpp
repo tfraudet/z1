@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-namespace z1::machine {
+namespace za0::machine {
 
 namespace {
 constexpr std::uint32_t kFirmwareDataSegment = 0xF75C0;    // F75C:0000
@@ -352,4 +352,4 @@ void M1Machine::ppiWrite (int reg, std::uint8_t v)
     }
 }
 
-} // namespace z1::machine
+} // namespace za0::machine

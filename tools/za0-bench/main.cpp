@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// z1-bench: runs the plugin processor without a host, with the ROMs and factory data of
-// the user's support folder (Application Support/Zazart/Z1).
+// za0-bench: runs the plugin processor without a host, with the ROMs and factory data of
+// the user's support folder (Application Support/Zazart/ZA0).
 //   1. CPU cost of processBlock at 44.1 kHz, 512-sample blocks, stereo then 4 outputs,
 //      with 8-note chords and program changes;
 //   2. state round trip: the memory and the selected program or combination survive
 //      save + restore (a new instance, as when a DAW project is reopened).
-#include "plugin/Z1Processor.h"
+#include "plugin/SupportFolder.h"
+#include "plugin/Za0Processor.h"
 #include "machine/Panel.h"
 
 #include <chrono>
@@ -17,14 +18,14 @@ namespace {
 constexpr double kRate = 44100.0;
 constexpr int kBlock = 512;
 
-void waitIdle (Z1Processor& p)
+void waitIdle (Za0Processor& p)
 {
     while (p.isLoadingFactoryData()) juce::Thread::sleep (50);
 }
 
 /// Runs `seconds` of audio; `events` adds MIDI to the block starting at `sample`.
 /// Returns the CPU time spent in processBlock.
-double run (Z1Processor& p, double seconds, int channels, const std::function<void (juce::int64, juce::MidiBuffer&)>& events = {})
+double run (Za0Processor& p, double seconds, int channels, const std::function<void (juce::int64, juce::MidiBuffer&)>& events = {})
 {
     juce::AudioBuffer<float> buffer (channels, kBlock);
     juce::MidiBuffer midi;
@@ -41,7 +42,7 @@ double run (Z1Processor& p, double seconds, int channels, const std::function<vo
     return cpu;
 }
 
-void prepare (Z1Processor& p, bool fourOutputs)
+void prepare (Za0Processor& p, bool fourOutputs)
 {
     p.releaseResources();
     auto layout = p.getBusesLayout();
@@ -52,9 +53,9 @@ void prepare (Z1Processor& p, bool fourOutputs)
     p.prepareToPlay (kRate, kBlock);
 }
 
-juce::String lcdLine (Z1Processor& p, int row)
+juce::String lcdLine (Za0Processor& p, int row)
 {
-    Z1DisplayState s;
+    Za0DisplayState s;
     std::uint32_t seq = 0;
     if (! p.readDisplay (s, seq)) return {};
     juce::String line;
@@ -66,7 +67,7 @@ juce::String lcdLine (Z1Processor& p, int row)
     return line.trimEnd();
 }
 
-juce::MemoryBlock ramOf (Z1Processor& p)
+juce::MemoryBlock ramOf (Za0Processor& p)
 {
     juce::MemoryBlock state, ram;
     p.getStateInformation (state);
@@ -92,6 +93,46 @@ void chords (juce::int64 sample, juce::MidiBuffer& midi)
         for (int n : notes) midi.addEvent (juce::MidiMessage::noteOff (1, root + n), int (off - pos));
 }
 
+/// Copy of the support folder of Z1, the former name (in a temporary folder).
+bool checkMigration()
+{
+    const auto root = juce::File::createTempFile ("za0-migration");
+    const auto legacy = root.getChildFile ("Z1"), target = root.getChildFile ("ZA0");
+    legacy.getChildFile ("roms/sub").createDirectory();
+    legacy.getChildFile ("roms/sub/a.bin").replaceWithText ("rom");
+    legacy.getChildFile ("Z1.settings").replaceWithText ("settings");
+    {
+        juce::PropertiesFile prefs (legacy.getChildFile ("Preferences.settings"), juce::PropertiesFile::Options());
+        prefs.setValue ("romDirectory", legacy.getChildFile ("roms/sub").getFullPathName());
+        prefs.setValue ("windowScale", 1.25);
+        prefs.save();
+    }
+    bool ok = za0::support::migrateLegacyFolder (legacy, target);
+    ok = ok && target.getChildFile ("roms/sub/a.bin").loadFileAsString() == "rom"
+            && target.getChildFile ("ZA0.settings").loadFileAsString() == "settings"
+            && ! target.getChildFile ("Z1.settings").exists()
+            && legacy.getChildFile ("Z1.settings").loadFileAsString() == "settings"
+            && root.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 2;
+    juce::PropertiesFile prefs (target.getChildFile ("Preferences.settings"), juce::PropertiesFile::Options());
+    ok = ok && juce::File (prefs.getValue ("romDirectory")) == target.getChildFile ("roms/sub")
+            && juce::exactlyEqual (prefs.getDoubleValue ("windowScale"), 1.25);
+    ok = ok && ! za0::support::migrateLegacyFolder (legacy, target);      // only once
+    root.deleteRecursively();
+    return ok;
+}
+
+/// The same state under the type name written by Z1.
+juce::MemoryBlock asLegacyState (const juce::MemoryBlock& state)
+{
+    juce::ValueTree legacy ("Z1State");
+    legacy.copyPropertiesFrom (juce::ValueTree::readFromData (state.getData(), state.getSize()), nullptr);
+    juce::MemoryBlock out;
+    juce::MemoryOutputStream stream (out, false);
+    legacy.writeToStream (stream);
+    stream.flush();
+    return out;
+}
+
 } // namespace
 
 int main()
@@ -99,7 +140,11 @@ int main()
     juce::ScopedJuceInitialiser_GUI juce;
     int failures = 0;
 
-    auto a = std::make_unique<Z1Processor>();
+    const bool migrated = checkMigration();
+    std::printf ("migration of the Z1 folder: %s\n", migrated ? "ok" : "FAILED");
+    if (! migrated) ++failures;
+
+    auto a = std::make_unique<Za0Processor>();
     if (! a->isFirmwareLoaded() || ! a->isPcmLoaded())
     {
         std::printf ("ROMs not usable: %s\n", a->getRomStatus().toRawUTF8());
@@ -126,9 +171,9 @@ int main()
         prepare (*a, false);
         if (combi)
         {
-            a->panelSwitch (z1::machine::switchCode ("combi"), true);
+            a->panelSwitch (za0::machine::switchCode ("combi"), true);
             run (*a, 0.2, 2);
-            a->panelSwitch (z1::machine::switchCode ("combi"), false);
+            a->panelSwitch (za0::machine::switchCode ("combi"), false);
             run (*a, 0.5, 2);
         }
         const int number = combi ? 12 : 7;
@@ -138,9 +183,10 @@ int main()
         const auto lineA = lcdLine (*a, 0);
         juce::MemoryBlock state;
         a->getStateInformation (state);
+        if (combi) state = asLegacyState (state);         // also covers the states saved by Z1
         const auto ramA = ramOf (*a);
 
-        auto b = std::make_unique<Z1Processor>();
+        auto b = std::make_unique<Za0Processor>();
         b->setStateInformation (state.getData(), int (state.getSize()));
         waitIdle (*b);
         prepare (*b, false);

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-#include "plugin/Z1Editor.h"
+#include "plugin/Za0Editor.h"
 
 namespace {
-constexpr float kMinScale = Z1Processor::kMinEditorScale, kMaxScale = Z1Processor::kMaxEditorScale;
+constexpr float kMinScale = Za0Processor::kMinEditorScale, kMaxScale = Za0Processor::kMaxEditorScale;
 }
 
-Z1Editor::Z1Editor (Z1Processor& p)
+Za0Editor::Za0Editor (Za0Processor& p)
     : AudioProcessorEditor (p), processor_ (p)
 {
     addAndMakeVisible (panel_);
@@ -44,7 +44,7 @@ Z1Editor::Z1Editor (Z1Processor& p)
     // and resized() records the current scale.
     processor_.editorScaleRestored = false;
     const float scale = processor_.editorScale;
-    const float w = float (z1::ui::PanelView::kWidth), h = float (z1::ui::PanelView::kHeight);
+    const float w = float (za0::ui::PanelView::kWidth), h = float (za0::ui::PanelView::kHeight);
     setResizable (true, true);
     setResizeLimits (juce::roundToInt (w * kMinScale), juce::roundToInt (h * kMinScale),
                      juce::roundToInt (w * kMaxScale), juce::roundToInt (h * kMaxScale));
@@ -56,17 +56,17 @@ Z1Editor::Z1Editor (Z1Processor& p)
     timerCallback();
 }
 
-Z1Editor::~Z1Editor()
+Za0Editor::~Za0Editor()
 {
     // Closed before the timer could save the scale.
-    if (scaleChosen_) Z1Processor::saveDefaultEditorScale (processor_.editorScale);
+    if (scaleChosen_) Za0Processor::saveDefaultEditorScale (processor_.editorScale);
 }
 
-void Z1Editor::resized()
+void Za0Editor::resized()
 {
-    const float scale = float (getWidth()) / float (z1::ui::PanelView::kWidth);
+    const float scale = float (getWidth()) / float (za0::ui::PanelView::kWidth);
     panel_.setTransform (juce::AffineTransform::scale (scale));
-    panel_.setBounds (0, 0, z1::ui::PanelView::kWidth, z1::ui::PanelView::kHeight);
+    panel_.setBounds (0, 0, za0::ui::PanelView::kWidth, za0::ui::PanelView::kHeight);
     // A restored scale not applied yet must not be overwritten by the current one.
     if (! ready_ || processor_.editorScaleRestored) return;
     processor_.editorScale = scale;
@@ -74,14 +74,14 @@ void Z1Editor::resized()
     if (juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) scaleChosen_ = true;
 }
 
-void Z1Editor::setScale (float scale)
+void Za0Editor::setScale (float scale)
 {
     scale = juce::jlimit (kMinScale, kMaxScale, scale);
-    setSize (juce::roundToInt (float (z1::ui::PanelView::kWidth) * scale),
-             juce::roundToInt (float (z1::ui::PanelView::kHeight) * scale));
+    setSize (juce::roundToInt (float (za0::ui::PanelView::kWidth) * scale),
+             juce::roundToInt (float (za0::ui::PanelView::kHeight) * scale));
 }
 
-void Z1Editor::updateScale()
+void Za0Editor::updateScale()
 {
     if (processor_.editorScaleRestored.exchange (false))
     {
@@ -92,11 +92,11 @@ void Z1Editor::updateScale()
     if (scaleChosen_ && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown())
     {
         scaleChosen_ = false;
-        Z1Processor::saveDefaultEditorScale (processor_.editorScale);
+        Za0Processor::saveDefaultEditorScale (processor_.editorScale);
     }
 }
 
-void Z1Editor::timerCallback()
+void Za0Editor::timerCallback()
 {
     updateScale();
 
@@ -126,7 +126,7 @@ void Z1Editor::timerCallback()
     }
     if (loadingShown_) { loadingShown_ = false; displaySequence_ = 0; }
 
-    Z1DisplayState s;
+    Za0DisplayState s;
     if (! processor_.readDisplay (s, displaySequence_)) return;
     if (busy_) return;           // keep the "please wait" message during a factory reset
     panel_.lcd().setState (s);
@@ -134,10 +134,10 @@ void Z1Editor::timerCallback()
 }
 
 // --- SYSTEM menu ---------------------------------------------------------------------------
-void Z1Editor::showSystemMenu()
+void Za0Editor::showSystemMenu()
 {
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Z1");
+    menu.addSectionHeader ("ZA0");
     menu.addItem ("Select ROM folder...", [this] { chooseRomFolder(); });
     menu.addItem ("Factory reset (load ALL DATA SysEx)...", ! busy_ && processor_.isFirmwareLoaded(), false,
                   [this] { chooseFactoryData(); });
@@ -158,12 +158,12 @@ void Z1Editor::showSystemMenu()
     }
     menu.addSubMenu ("Window size", size);
     menu.addSeparator();
-    menu.addItem ("About Z1...", [this] { showAbout(); });
+    menu.addItem ("About ZA0...", [this] { showAbout(); });
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 
-void Z1Editor::chooseRomFolder()
+void Za0Editor::chooseRomFolder()
 {
     chooser_ = std::make_unique<juce::FileChooser> ("Select the ROM folder", processor_.getRomDirectory());
     chooser_->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
@@ -179,7 +179,7 @@ void Z1Editor::chooseRomFolder()
                            });
 }
 
-void Z1Editor::chooseFactoryData()
+void Za0Editor::chooseFactoryData()
 {
     chooser_ = std::make_unique<juce::FileChooser> ("Select the factory data (ALL DATA SysEx, e.g. M1preld.syx)",
                                                     processor_.getRomDirectory(), "*.syx");
@@ -190,7 +190,7 @@ void Z1Editor::chooseFactoryData()
                                if (! file.existsAsFile()) return;
                                busy_ = true;
                                panel_.lcd().setMessage ("Factory reset", "Loading " + file.getFileName() + "...");
-                               juce::Component::SafePointer<Z1Editor> safe (this);
+                               juce::Component::SafePointer<Za0Editor> safe (this);
                                processor_.factoryReset (file, [safe] (juce::String error)
                                {
                                    if (! safe) return;
@@ -202,7 +202,7 @@ void Z1Editor::chooseFactoryData()
 }
 
 // --- card slot ------------------------------------------------------------------------------
-void Z1Editor::cardSlotClicked()
+void Za0Editor::cardSlotClicked()
 {
     if (processor_.hasCard())
     {
@@ -216,14 +216,14 @@ void Z1Editor::cardSlotClicked()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 
-void Z1Editor::addCardItems (juce::PopupMenu& menu)
+void Za0Editor::addCardItems (juce::PopupMenu& menu)
 {
     const bool ready = processor_.isFirmwareLoaded();
     menu.addItem ("Insert RAM card...", ready, false, [this] { insertCard (false); });
     menu.addItem ("Insert ROM card (read-only)...", ready, false, [this] { insertCard (true); });
 }
 
-void Z1Editor::insertCard (bool readOnly)
+void Za0Editor::insertCard (bool readOnly)
 {
     // RAM card: pick an existing image, or type a new name to get a blank card (the firmware
     // formats it). ROM card: an existing image only, never written.
@@ -244,23 +244,23 @@ void Z1Editor::insertCard (bool readOnly)
                            });
 }
 
-void Z1Editor::showAbout()
+void Za0Editor::showAbout()
 {
     // Drawn over the panel, in its coordinates, so that it follows the window scale.
-    z1::ui::AboutBox::Info info;
+    za0::ui::AboutBox::Info info;
     info.version = JucePlugin_VersionString;
     info.format = juce::AudioProcessor::getWrapperTypeDescription (processor_.wrapperType);
     info.firmware = processor_.isFirmwareLoaded() ? processor_.getRomStatus()
                                                   : juce::String ("Firmware not loaded (SYSTEM > Select ROM folder...)");
     info.romFolder = processor_.getRomDirectory().getFullPathName();
-    about_ = std::make_unique<z1::ui::AboutBox> (info);
-    about_->onClose = [safe = juce::Component::SafePointer<Z1Editor> (this)] { if (safe) safe->about_.reset(); };
+    about_ = std::make_unique<za0::ui::AboutBox> (info);
+    about_->onClose = [safe = juce::Component::SafePointer<Za0Editor> (this)] { if (safe) safe->about_.reset(); };
     panel_.addAndMakeVisible (*about_);
     about_->setBounds (panel_.getLocalBounds());
     about_->grabKeyboardFocus();
 }
 
-void Z1Editor::showError (const juce::String& title, const juce::String& message)
+void Za0Editor::showError (const juce::String& title, const juce::String& message)
 {
     juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
                                       .withTitle (title).withMessage (message).withButton ("OK", 1).withAssociatedComponent (this),

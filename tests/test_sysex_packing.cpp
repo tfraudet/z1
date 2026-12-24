@@ -5,7 +5,7 @@
 
 #include <random>
 
-using namespace z1;
+using namespace za0;
 
 TEST_CASE ("Packing of a partial group (design doc vector)", "[sysex]")
 {

@@ -17,8 +17,8 @@
 #include <memory>
 #include <vector>
 
-using namespace z1;
-using z1::sound::SoundChips;
+using namespace za0;
+using za0::sound::SoundChips;
 
 namespace {
 
@@ -271,8 +271,8 @@ std::vector<float> renderNote (const FirmwareImage& fw, const PcmRom& pcm, int n
 TEST_CASE ("Firmware + PCM: notes are audible, in tune with each other, and voices are released", "[sound][needs-rom]")
 {
     std::string error;
-    auto fw = std::make_unique<FirmwareImage> (FirmwareImage::load (Z1_ROM_DIR, kFirmwareRev19, error));
-    auto pcm = std::make_unique<PcmRom> (PcmRom::load (Z1_ROM_DIR, error));
+    auto fw = std::make_unique<FirmwareImage> (FirmwareImage::load (ZA0_ROM_DIR, kFirmwareRev19, error));
+    auto pcm = std::make_unique<PcmRom> (PcmRom::load (ZA0_ROM_DIR, error));
     if (! fw->isValid() || ! pcm->isValid()) SKIP ("ROM files not present");
 
     const auto a = renderNote (*fw, *pcm, 60, 0.6);
@@ -304,10 +304,10 @@ TEST_CASE ("Firmware + PCM: notes are audible, in tune with each other, and voic
 TEST_CASE ("PCM ROM set: the mask ROM may be any of ic20, ic26 or ic30", "[sound][needs-rom]")
 {
     namespace fs = std::filesystem;
-    const fs::path source = fs::path (Z1_ROM_DIR) / "korgm1p1";
+    const fs::path source = fs::path (ZA0_ROM_DIR) / "korgm1p1";
     if (! fs::exists (source / "ic20.bin") || ! fs::exists (source / "ic36.bin")) SKIP ("ROM files not present");
 
-    const fs::path dir = fs::temp_directory_path() / "z1-mask-rom-test";
+    const fs::path dir = fs::temp_directory_path() / "za0-mask-rom-test";
     fs::remove_all (dir);
     fs::create_directories (dir);
     for (int ic = 36; ic <= 43; ++ic)

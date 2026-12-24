@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-namespace z1::cpu {
+namespace za0::cpu {
 
 // ===========================================================================
 // ICU (8259A-compatible)
@@ -744,4 +744,4 @@ std::int64_t V50::run (std::int64_t cycles)
     return done;
 }
 
-} // namespace z1::cpu
+} // namespace za0::cpu

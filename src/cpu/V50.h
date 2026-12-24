@@ -19,7 +19,7 @@
 #include <deque>
 #include <functional>
 
-namespace z1::cpu {
+namespace za0::cpu {
 
 // ---------------------------------------------------------------------------
 class Icu8259
@@ -214,4 +214,4 @@ private:
     int prescaleAcc_ = 0;
 };
 
-} // namespace z1::cpu
+} // namespace za0::cpu

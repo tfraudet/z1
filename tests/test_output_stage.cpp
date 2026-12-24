@@ -7,7 +7,7 @@
 #include <cmath>
 #include <vector>
 
-using z1::sound::OutputStage;
+using za0::sound::OutputStage;
 
 namespace {
 

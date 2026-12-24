@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace z1::tools {
+namespace za0::tools {
 
 /// Data segment used by the firmware for its RAM variables (F75C:xxxx wraps into 00000-0FFFF).
 constexpr std::uint16_t kFirmwareDs = 0xF75C;
@@ -94,4 +94,4 @@ private:
     std::map<std::uint32_t, std::uint32_t> romDataTables_;     // table slot -> target
 };
 
-} // namespace z1::tools
+} // namespace za0::tools

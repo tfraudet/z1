@@ -2,7 +2,7 @@
 //
 // Standalone application (replaces JUCE's default one, enabled with
 // JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP) so that the settings file lives in
-// ~/Library/Application Support/Zazart/Z1/Z1.settings instead of directly in
+// ~/Library/Application Support/Zazart/ZA0/ZA0.settings instead of directly in
 // ~/Library/Application Support.
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -11,12 +11,14 @@
 
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 
+#include "SupportFolder.h"
+
 namespace {
 
-class Z1StandaloneApp final : public juce::JUCEApplication
+class Za0StandaloneApp final : public juce::JUCEApplication
 {
 public:
-    Z1StandaloneApp()
+    Za0StandaloneApp()
     {
         juce::PropertiesFile::Options options;
         options.applicationName = JucePlugin_Name;
@@ -39,6 +41,7 @@ public:
 
     void initialise (const juce::String&) override
     {
+        za0::support::migrateLegacyFolder();     // before the settings are read
         auto holder = std::make_unique<juce::StandalonePluginHolder> (properties_.getUserSettings(), false);
         window_ = std::make_unique<juce::StandaloneFilterWindow> (
             getApplicationName(),
@@ -78,4 +81,4 @@ private:
 } // namespace
 
 juce::JUCEApplicationBase* juce_CreateApplication();
-juce::JUCEApplicationBase* juce_CreateApplication() { return new Z1StandaloneApp(); }
+juce::JUCEApplicationBase* juce_CreateApplication() { return new Za0StandaloneApp(); }

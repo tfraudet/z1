@@ -7,12 +7,12 @@ const t = copy[lang];
 const fr = lang === 'fr';
 const sections = fr
   ? [['install', 'Installation'], ['roms', 'ROMs et données'], ['play', 'Prise en main'], ['more', 'Pour aller plus loin']]
-  : [['install', 'Installation'], ['roms', 'ROMs & data'], ['play', 'Using Z1'], ['more', 'Further reading']];
+  : [['install', 'Installation'], ['roms', 'ROMs & data'], ['play', 'Using ZA0'], ['more', 'Further reading']];
 ---
 <Layout lang={lang} title={t.docsTitle} description={t.docsDescription} page="docs">
   <div class="wrap docs-header">
     <a class="back-link" href={url(homePath(lang))}><Icon name="fa6-solid:arrow-left" aria-hidden="true" /> {t.back}</a>
-    <p class="eyebrow">Z1 / DOCUMENTATION</p>
+    <p class="eyebrow">ZA0 / DOCUMENTATION</p>
     <h1>{t.docsTitle}<span class="accent">.</span></h1>
     <p>{t.docsDescription}</p>
   </div>
@@ -21,53 +21,53 @@ const sections = fr
     {fr ? <div class="prose">
       <section id="install">
         <p class="doc-number">01 / SETUP</p><h2>Installation</h2>
-        <p>Z1 existe en VST3, Audio Unit et application autonome sur macOS 11 ou plus récent (Apple Silicon et Intel), ainsi qu’en VST3 et application autonome sur Windows x64.</p>
+        <p>ZA0 existe en VST3, Audio Unit et application autonome sur macOS 11 ou plus récent (Apple Silicon et Intel), ainsi qu’en VST3 et application autonome sur Windows x64.</p>
         <h3 class="platform-heading"><Icon name="fa6-brands:apple" aria-hidden="true" /> macOS</h3><p>Téléchargez l’installateur depuis la <a href={`${url(homePath(lang))}#download`}>section téléchargement</a>. Il installe le VST3, l’Audio Unit et l’application ; chaque composant peut être désélectionné. Les archives séparées permettent également une installation manuelle.</p>
-        <h3 class="platform-heading"><Icon name="fa6-brands:windows" aria-hidden="true" /> Windows</h3><p>Décompressez l’archive VST3 et placez le dossier <code>Z1.vst3</code> dans <code>C:\Program Files\Common Files\VST3</code>, puis relancez l’analyse des plugins dans votre logiciel audio. L’application autonome peut être extraite et lancée séparément.</p>
+        <h3 class="platform-heading"><Icon name="fa6-brands:windows" aria-hidden="true" /> Windows</h3><p>Décompressez l’archive VST3 et placez le dossier <code>ZA0.vst3</code> dans <code>C:\Program Files\Common Files\VST3</code>, puis relancez l’analyse des plugins dans votre logiciel audio. L’application autonome peut être extraite et lancée séparément.</p>
         <div class="callout"><strong>Versions non signées.</strong> macOS peut demander une confirmation lors de la première ouverture (clic droit → Ouvrir). Windows peut afficher un avertissement SmartScreen.</div>
       </section>
       <section id="roms">
         <p class="doc-number">02 / REQUIRED DATA</p><h2>ROMs et données</h2>
-        <p><strong>Aucune ROM n’est incluse dans Z1 ni dans ses téléchargements.</strong> Vous devez fournir vos propres copies du firmware et des ROMs sonores. Z1 a été testé avec la révision 19 du firmware ; il émule pour l’instant le M1 standard.</p>
-        <h3>Fichiers nécessaires</h3><p>Pour démarrer : <code>rev19-ic23-880219.bin</code> et <code>rev19-ic32-880319.bin</code>. Pour produire du son : <code>ic20.bin</code> (ou <code>ic26.bin</code> ou <code>ic30.bin</code>, de contenu identique) et <code>ic36.bin</code> à <code>ic43.bin</code>. Sans les ROMs sonores, l’instrument démarre mais reste muet. Les empreintes SHA-1 figurent dans le <a href="https://github.com/tfraudet/z1#roms">README</a>.</p>
+        <p><strong>Aucune ROM n’est incluse dans ZA0 ni dans ses téléchargements.</strong> Vous devez fournir vos propres copies du firmware et des ROMs sonores. ZA0 a été testé avec la révision 19 du firmware ; il émule pour l’instant le M1 standard.</p>
+        <h3>Fichiers nécessaires</h3><p>Pour démarrer : <code>rev19-ic23-880219.bin</code> et <code>rev19-ic32-880319.bin</code>. Pour produire du son : <code>ic20.bin</code> (ou <code>ic26.bin</code> ou <code>ic30.bin</code>, de contenu identique) et <code>ic36.bin</code> à <code>ic43.bin</code>. Sans les ROMs sonores, l’instrument démarre mais reste muet. Les empreintes SHA-1 figurent dans le <a href="https://github.com/tfraudet/za0#roms">README</a>.</p>
         <h3>Emplacement</h3><p>Placez les fichiers dans le dossier <code>roms</code> du répertoire de support :</p>
-        <ul><li>macOS : <code>~/Library/Application Support/Zazart/Z1/roms</code></li><li>Windows : <code>%APPDATA%\Zazart\Z1\roms</code></li></ul>
-        <p>Les fichiers peuvent aussi se trouver dans un sous-dossier <code>korgm1</code> ; les fichiers PCM peuvent également se trouver dans un sous-dossier <code>korgm1p1</code>. Le menu <strong>SYSTEM → Select ROM folder…</strong> permet de choisir un autre dossier pour toutes les instances. La variable <code>Z1_ROM_DIR</code> est prioritaire.</p>
-        <h3>Données d’usine</h3><p>Placez le fichier SysEx ALL DATA <code>M1preld.syx</code> à la racine du dossier de support <code>Zazart/Z1</code>, et non dans <code>roms</code>. Z1 le charge automatiquement si la mémoire est vide ; une mémoire existante n’est jamais écrasée. Vous pouvez aussi utiliser <strong>SYSTEM → Factory reset…</strong>. Les données sont disponibles sur le <a href="https://www.korg.com/us/support/download/software/1/139/3374/">site de Korg</a>.</p>
+        <ul><li>macOS : <code>~/Library/Application Support/Zazart/ZA0/roms</code></li><li>Windows : <code>%APPDATA%\Zazart\ZA0\roms</code></li></ul>
+        <p>Les fichiers peuvent aussi se trouver dans un sous-dossier <code>korgm1</code> ; les fichiers PCM peuvent également se trouver dans un sous-dossier <code>korgm1p1</code>. Le menu <strong>SYSTEM → Select ROM folder…</strong> permet de choisir un autre dossier pour toutes les instances. La variable <code>ZA0_ROM_DIR</code> est prioritaire.</p>
+        <h3>Données d’usine</h3><p>Placez le fichier SysEx ALL DATA <code>M1preld.syx</code> à la racine du dossier de support <code>Zazart/ZA0</code>, et non dans <code>roms</code>. ZA0 le charge automatiquement si la mémoire est vide ; une mémoire existante n’est jamais écrasée. Vous pouvez aussi utiliser <strong>SYSTEM → Factory reset…</strong>. Les données sont disponibles sur le <a href="https://www.korg.com/us/support/download/software/1/139/3374/">site de Korg</a>.</p>
       </section>
       <section id="play">
         <p class="doc-number">03 / PLAY</p><h2>Prise en main</h2>
         <p>Le bouton <strong>SYSTEM</strong> ouvre le menu des ROMs, de la réinitialisation, des cartes et de la taille de la fenêtre. Le clavier à l’écran couvre trois octaves ; utilisez les boutons OCTAVE pour le déplacer. La vélocité dépend de l’endroit où vous cliquez sur la touche.</p>
         <h3>Cartes</h3><p>Le lecteur CARD accepte des images de 32 Ko (<code>.bin</code>, <code>.crd</code>). Une carte RAM est modifiable ; choisir un fichier inexistant crée une carte vierge à formater en mode GLOBAL. Une carte ROM est en lecture seule. Cliquez à nouveau sur le lecteur pour éjecter la carte.</p>
         <h3>Sorties et automatisation</h3><p>La sortie principale correspond aux sorties 1/2. Les sorties 3/4 sont disponibles sur un second bus stéréo, désactivé par défaut dans l’hôte. Le volume principal, les axes X et Y du joystick et le curseur VALUE sont automatisables. En mode autonome, baissez le volume principal si le niveau est trop élevé.</p>
-        <h3>État du projet</h3><p>Le projet mémorise notamment la mémoire interne, le volume, la position VALUE et le chemin de la carte. Après le démarrage, Z1 retrouve le programme ou la combinaison sélectionné(e).</p>
+        <h3>État du projet</h3><p>Le projet mémorise notamment la mémoire interne, le volume, la position VALUE et le chemin de la carte. Après le démarrage, ZA0 retrouve le programme ou la combinaison sélectionné(e).</p>
       </section>
-      <section id="more"><p class="doc-number">04 / REFERENCE</p><h2>Pour aller plus loin</h2><p>Consultez le <a href="https://github.com/tfraudet/z1">README du projet</a> pour les détails techniques et les références, ou le <a href="https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf">manuel utilisateur du Korg M1</a> pour l’utilisation de l’instrument d’origine.</p></section>
+      <section id="more"><p class="doc-number">04 / REFERENCE</p><h2>Pour aller plus loin</h2><p>Consultez le <a href="https://github.com/tfraudet/za0">README du projet</a> pour les détails techniques et les références, ou le <a href="https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf">manuel utilisateur du Korg M1</a> pour l’utilisation de l’instrument d’origine.</p></section>
     </div> : <div class="prose">
       <section id="install">
         <p class="doc-number">01 / SETUP</p><h2>Installation</h2>
-        <p>Z1 is available as VST3, Audio Unit and standalone on macOS 11 or later (Apple Silicon and Intel), and as VST3 and standalone on Windows x64.</p>
+        <p>ZA0 is available as VST3, Audio Unit and standalone on macOS 11 or later (Apple Silicon and Intel), and as VST3 and standalone on Windows x64.</p>
         <h3 class="platform-heading"><Icon name="fa6-brands:apple" aria-hidden="true" /> macOS</h3><p>Download the installer from the <a href={`${url(homePath(lang))}#download`}>downloads section</a>. It installs the VST3, Audio Unit and app; each component can be deselected. Separate archives are also available for manual installation.</p>
-        <h3 class="platform-heading"><Icon name="fa6-brands:windows" aria-hidden="true" /> Windows</h3><p>Extract the VST3 archive and place the <code>Z1.vst3</code> folder in <code>C:\Program Files\Common Files\VST3</code>, then rescan plugins in your DAW. The standalone app can be extracted and run separately.</p>
+        <h3 class="platform-heading"><Icon name="fa6-brands:windows" aria-hidden="true" /> Windows</h3><p>Extract the VST3 archive and place the <code>ZA0.vst3</code> folder in <code>C:\Program Files\Common Files\VST3</code>, then rescan plugins in your DAW. The standalone app can be extracted and run separately.</p>
         <div class="callout"><strong>Unsigned builds.</strong> macOS may ask for confirmation on first opening (right-click → Open). Windows may show a SmartScreen warning.</div>
       </section>
       <section id="roms">
         <p class="doc-number">02 / REQUIRED DATA</p><h2>ROMs &amp; data</h2>
-        <p><strong>No ROMs are included with Z1 or its downloads.</strong> You must supply your own firmware and sound ROM dumps. Z1 has been tested with firmware revision 19; currently it emulates the standard M1.</p>
-        <h3>Required files</h3><p>To boot: <code>rev19-ic23-880219.bin</code> and <code>rev19-ic32-880319.bin</code>. For sound: <code>ic20.bin</code> (or <code>ic26.bin</code> or <code>ic30.bin</code>, with identical content) and <code>ic36.bin</code> through <code>ic43.bin</code>. Without the sound ROMs the instrument boots but remains silent. SHA-1 checksums are listed in the <a href="https://github.com/tfraudet/z1#roms">README</a>.</p>
+        <p><strong>No ROMs are included with ZA0 or its downloads.</strong> You must supply your own firmware and sound ROM dumps. ZA0 has been tested with firmware revision 19; currently it emulates the standard M1.</p>
+        <h3>Required files</h3><p>To boot: <code>rev19-ic23-880219.bin</code> and <code>rev19-ic32-880319.bin</code>. For sound: <code>ic20.bin</code> (or <code>ic26.bin</code> or <code>ic30.bin</code>, with identical content) and <code>ic36.bin</code> through <code>ic43.bin</code>. Without the sound ROMs the instrument boots but remains silent. SHA-1 checksums are listed in the <a href="https://github.com/tfraudet/za0#roms">README</a>.</p>
         <h3>Location</h3><p>Put the files in the <code>roms</code> folder inside the support directory:</p>
-        <ul><li>macOS: <code>~/Library/Application Support/Zazart/Z1/roms</code></li><li>Windows: <code>%APPDATA%\Zazart\Z1\roms</code></li></ul>
-        <p>Files can also be placed in a <code>korgm1</code> subfolder; PCM files can also be in a <code>korgm1p1</code> subfolder. Use <strong>SYSTEM → Select ROM folder…</strong> to choose another folder for all instances. <code>Z1_ROM_DIR</code> takes precedence.</p>
-        <h3>Factory data</h3><p>Place the ALL DATA SysEx file <code>M1preld.syx</code> at the root of the <code>Zazart/Z1</code> support folder, not in <code>roms</code>. Z1 loads it automatically when memory is blank; existing memory is never overwritten. You can also use <strong>SYSTEM → Factory reset…</strong>. The data is available from <a href="https://www.korg.com/us/support/download/software/1/139/3374/">Korg</a>.</p>
+        <ul><li>macOS: <code>~/Library/Application Support/Zazart/ZA0/roms</code></li><li>Windows: <code>%APPDATA%\Zazart\ZA0\roms</code></li></ul>
+        <p>Files can also be placed in a <code>korgm1</code> subfolder; PCM files can also be in a <code>korgm1p1</code> subfolder. Use <strong>SYSTEM → Select ROM folder…</strong> to choose another folder for all instances. <code>ZA0_ROM_DIR</code> takes precedence.</p>
+        <h3>Factory data</h3><p>Place the ALL DATA SysEx file <code>M1preld.syx</code> at the root of the <code>Zazart/ZA0</code> support folder, not in <code>roms</code>. ZA0 loads it automatically when memory is blank; existing memory is never overwritten. You can also use <strong>SYSTEM → Factory reset…</strong>. The data is available from <a href="https://www.korg.com/us/support/download/software/1/139/3374/">Korg</a>.</p>
       </section>
       <section id="play">
-        <p class="doc-number">03 / PLAY</p><h2>Using Z1</h2>
+        <p class="doc-number">03 / PLAY</p><h2>Using ZA0</h2>
         <p>The <strong>SYSTEM</strong> button opens the menu for ROMs, factory reset, cards and window size. The on-screen keyboard covers three octaves; use the OCTAVE buttons to shift it. Velocity depends on where you click a key.</p>
         <h3>Cards</h3><p>The CARD slot accepts 32 KB card images (<code>.bin</code>, <code>.crd</code>). RAM cards are writable; choosing a missing file creates a blank card to format in GLOBAL mode. ROM cards are read-only. Click the slot again to eject the card.</p>
         <h3>Outputs &amp; automation</h3><p>The main output carries outputs 1/2. Outputs 3/4 are available on a second stereo bus, disabled by default in the host. Master volume, joystick X and Y, and the VALUE slider can be automated. In the standalone app, turn master volume down if levels are too high.</p>
-        <h3>Project state</h3><p>The project saves the internal memory, volume, VALUE position and card path, among other state. After booting, Z1 restores the selected program or combination.</p>
+        <h3>Project state</h3><p>The project saves the internal memory, volume, VALUE position and card path, among other state. After booting, ZA0 restores the selected program or combination.</p>
       </section>
-      <section id="more"><p class="doc-number">04 / REFERENCE</p><h2>Further reading</h2><p>See the <a href="https://github.com/tfraudet/z1">project README</a> for technical details and references, or the <a href="https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf">Korg M1 owner's manual</a> for operating the original instrument.</p></section>
+      <section id="more"><p class="doc-number">04 / REFERENCE</p><h2>Further reading</h2><p>See the <a href="https://github.com/tfraudet/za0">project README</a> for technical details and references, or the <a href="https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf">Korg M1 owner's manual</a> for operating the original instrument.</p></section>
     </div>}
   </div>
 </Layout>

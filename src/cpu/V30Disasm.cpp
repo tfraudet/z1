@@ -3,7 +3,7 @@
 
 #include <cstdio>
 
-namespace z1::cpu {
+namespace za0::cpu {
 
 namespace {
 
@@ -329,4 +329,4 @@ DisasmLine disassemble (const std::function<std::uint8_t (std::uint32_t)>& read,
     return d.out;
 }
 
-} // namespace z1::cpu
+} // namespace za0::cpu

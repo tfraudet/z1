@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/PanelControls.h"
 
-namespace z1::ui {
+namespace za0::ui {
 
 juce::Font legendFont (float height)
 {
@@ -503,4 +503,4 @@ void CardSlot::paint (juce::Graphics& g)
     }
 }
 
-} // namespace z1::ui
+} // namespace za0::ui

@@ -8,7 +8,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace z1::compare {
+namespace za0::compare {
 
 namespace {
 std::uint32_t le32 (const std::uint8_t* p) { return std::uint32_t (p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t (p[3]) << 24)); }
@@ -271,7 +271,7 @@ Analysis analyse (const std::vector<float>& x, int rate)
     return a;
 }
 
-Comparison compare (const Analysis& ref, const Analysis& z1)
+Comparison compare (const Analysis& ref, const Analysis& za0)
 {
     Comparison c;
     // Spectral envelopes: the bands smoothed over one octave (the harmonics of a few notes make
@@ -288,13 +288,13 @@ Comparison compare (const Analysis& ref, const Analysis& z1)
         }
         return e;
     };
-    const auto er = smooth (ref), ez = smooth (z1);
+    const auto er = smooth (ref), ez = smooth (za0);
     // Lowest note found in the recording: below it there are only the fundamentals of notes that
     // the probe may not play in the same proportion.
     const double f0 = ref.notes.empty() ? 0.0 : 440.0 * std::pow (2.0, (ref.notes.front() - 69.0) / 12.0);
     // Distance over the bands where the recording has real energy (within 40 dB of the total):
     // elsewhere the probe may play notes the phrase hardly uses. The envelope is reported for
-    // all bands above the lowest note, so that an excess of Z1 stays visible.
+    // all bands above the lowest note, so that an excess of ZA0 stays visible.
     std::vector<int> shown, used;
     for (int b = 0; b < Analysis::kBands; ++b)
         if (Analysis::bandCentre (b) >= 0.7 * f0 && (er[size_t (b)] > -50.0 || ez[size_t (b)] > -50.0))
@@ -311,10 +311,10 @@ Comparison compare (const Analysis& ref, const Analysis& z1)
     int n = 0;
     for (const int b : used) { s += c.envelope[size_t (b)] * c.envelope[size_t (b)]; ++n; }
     c.spectralDistanceDb = n > 0 ? std::sqrt (s / n) : 0.0;
-    c.tiltDifference = z1.tiltDbPerOctave - ref.tiltDbPerOctave;
-    c.centroidOctaves = (ref.centroidHz > 0 && z1.centroidHz > 0) ? std::log2 (z1.centroidHz / ref.centroidHz) : 0.0;
-    if (ref.pitched() && z1.pitched()) c.tuningDifferenceCents = z1.tuningCents - ref.tuningCents;
+    c.tiltDifference = za0.tiltDbPerOctave - ref.tiltDbPerOctave;
+    c.centroidOctaves = (ref.centroidHz > 0 && za0.centroidHz > 0) ? std::log2 (za0.centroidHz / ref.centroidHz) : 0.0;
+    if (ref.pitched() && za0.pitched()) c.tuningDifferenceCents = za0.tuningCents - ref.tuningCents;
     return c;
 }
 
-} // namespace z1::compare
+} // namespace za0::compare

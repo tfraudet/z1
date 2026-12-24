@@ -14,8 +14,8 @@
 
 #include <memory>
 
-using namespace z1;
-using namespace z1::machine;
+using namespace za0;
+using namespace za0::machine;
 
 // --- HD44780 (no ROM needed) -------------------------------------------------
 TEST_CASE ("HD44780: 2-line addressing, entry mode and clear", "[lcd]")
@@ -46,7 +46,7 @@ namespace {
 std::unique_ptr<FirmwareImage> loadFirmware()
 {
     std::string error;
-    auto fw = std::make_unique<FirmwareImage> (FirmwareImage::load (Z1_ROM_DIR, kFirmwareRev19, error));
+    auto fw = std::make_unique<FirmwareImage> (FirmwareImage::load (ZA0_ROM_DIR, kFirmwareRev19, error));
     if (! fw->isValid()) return nullptr;
     fw->applyBranding();
     return fw;
@@ -55,14 +55,14 @@ std::unique_ptr<FirmwareImage> loadFirmware()
 std::string row (const M1Machine& m, int r) { return m.lcd().rowText (r); }
 } // namespace
 
-TEST_CASE ("Cold boot shows the Z1 banner, then PROG mode", "[machine][needs-rom]")
+TEST_CASE ("Cold boot shows the ZA0 banner, then PROG mode", "[machine][needs-rom]")
 {
     auto fw = loadFirmware();
     if (! fw) SKIP ("ROM files not present");
 
     M1Machine m (*fw);
     runSeconds (m, 0.5);
-    CHECK (row (m, 1).find ("Music Workstation  Z1") != std::string::npos);
+    CHECK (row (m, 1).find ("Music Workstation  ZA0") != std::string::npos);
     CHECK (row (m, 1).find ("KORG") == std::string::npos);
 
     runSeconds (m, 3.0);
@@ -174,7 +174,7 @@ TEST_CASE ("Factory reset through the panel loads the preload", "[machine][needs
     auto fw = loadFirmware();
     if (! fw) SKIP ("ROM files not present");
     std::vector<std::uint8_t> syx;
-    if (! readFile (Z1_PRELOAD_SYX, syx)) SKIP ("preload not present");
+    if (! readFile (ZA0_PRELOAD_SYX, syx)) SKIP ("preload not present");
 
     M1Machine m (*fw);
     std::string error;
@@ -195,7 +195,7 @@ TEST_CASE ("ROM card: the firmware reads its programs and cannot write it", "[ma
 {
     auto fw = loadFirmware();
     std::vector<std::uint8_t> card;
-    if (! fw || ! readFile (Z1_ROM_CARD, card)) SKIP ("ROM files or ROM card image not present");
+    if (! fw || ! readFile (ZA0_ROM_CARD, card)) SKIP ("ROM files or ROM card image not present");
     REQUIRE (card.size() == M1Machine::kCardSize);
 
     M1Machine m (*fw);
@@ -215,7 +215,7 @@ TEST_CASE ("RAM card: reading programs does not modify the card", "[machine][nee
     // The plugin rewrites a RAM card file only when the firmware has changed it.
     auto fw = loadFirmware();
     std::vector<std::uint8_t> card;
-    if (! fw || ! readFile (Z1_ROM_CARD, card)) SKIP ("ROM files or card image not present");
+    if (! fw || ! readFile (ZA0_ROM_CARD, card)) SKIP ("ROM files or card image not present");
 
     M1Machine m (*fw);
     m.insertCard (card, true);

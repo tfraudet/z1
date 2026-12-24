@@ -7,7 +7,7 @@
 #include <random>
 #include <vector>
 
-using z1::sound::Resampler;
+using za0::sound::Resampler;
 
 namespace {
 constexpr double kIn = 31250.0;

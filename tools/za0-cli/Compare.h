@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Analysis of a reference recording against a Z1 rendering of the same program.
+// Analysis of a reference recording against a ZA0 rendering of the same program.
 //
 // The public demo recordings of the factory programs are musical phrases with unknown notes,
 // velocities and gain (and lossy encoding), so only robust, level-independent features are
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace z1::compare {
+namespace za0::compare {
 
 /// Reads a PCM (16/24/32-bit integer) or float WAV file, mixed down to mono.
 bool readWav (const std::string& path, std::vector<float>& mono, int& rate, std::string& error);
@@ -38,12 +38,12 @@ Analysis analyse (const std::vector<float>& mono, int rate);
 struct Comparison
 {
     double spectralDistanceDb = 0.0;                  // RMS difference of the spectral envelopes
-    std::array<double, Analysis::kBands> envelope {}; // Z1 - reference per band, dB (NaN: not compared)
-    double tiltDifference = 0.0;                      // Z1 - reference, dB per octave
-    double centroidOctaves = 0.0;                     // log2 (Z1 / reference)
-    double tuningDifferenceCents = 0.0;               // Z1 - reference (pitched programs only)
+    std::array<double, Analysis::kBands> envelope {}; // ZA0 - reference per band, dB (NaN: not compared)
+    double tiltDifference = 0.0;                      // ZA0 - reference, dB per octave
+    double centroidOctaves = 0.0;                     // log2 (ZA0 / reference)
+    double tuningDifferenceCents = 0.0;               // ZA0 - reference (pitched programs only)
 };
 
-Comparison compare (const Analysis& reference, const Analysis& z1);
+Comparison compare (const Analysis& reference, const Analysis& za0);
 
-} // namespace z1::compare
+} // namespace za0::compare

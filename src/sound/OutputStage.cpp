@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace z1::sound {
+namespace za0::sound {
 
 OutputStage::OutputStage (double sampleRate) noexcept
 {
@@ -57,4 +57,4 @@ void OutputStage::process (float* io) noexcept
     }
 }
 
-} // namespace z1::sound
+} // namespace za0::sound

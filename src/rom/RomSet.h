@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace z1 {
+namespace za0 {
 
 /// Known firmware dump. ROMs are never embedded: the user supplies them at runtime.
 struct FirmwareInfo
@@ -53,4 +53,4 @@ private:
 /// Reads a whole file. Returns false if it cannot be read.
 bool readFile (const std::string& path, std::vector<std::uint8_t>& out);
 
-} // namespace z1
+} // namespace za0

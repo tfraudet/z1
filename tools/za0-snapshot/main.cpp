@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //
-// z1-snapshot: renders the Z1 panel off-screen to PNG files, with the LCD and
+// za0-snapshot: renders the ZA0 panel off-screen to PNG files, with the LCD and
 // LEDs of a headless machine run. Used to check the UI at 100 % and 200 %.
 //
-//   z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX
-//   z1-snapshot --self-test      clicks every control and checks the commands sent
-//   z1-snapshot --icon FILE.png  writes the application icon (1024 x 1024)
+//   za0-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX
+//   za0-snapshot --self-test      clicks every control and checks the commands sent
+//   za0-snapshot --icon FILE.png  writes the application icon (1024 x 1024)
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "machine/M1Machine.h"
@@ -39,7 +39,7 @@ void click (juce::Component& c, juce::Point<float> down, juce::Point<float> drag
 /// Clicks every control of the panel and checks the resulting machine commands.
 int selfTest()
 {
-    z1::ui::PanelView panel;
+    za0::ui::PanelView panel;
     std::vector<std::pair<int, bool>> switches;
     std::vector<std::pair<int, int>> notes, adc;
     std::vector<float> master, values;
@@ -59,7 +59,7 @@ int selfTest()
     // Every switch of the machine is reachable by a press/release.
     std::set<int> pressed;
     for (auto* child : panel.getChildren())
-        if (dynamic_cast<z1::ui::RoundKey*> (child) || dynamic_cast<z1::ui::FlatKey*> (child))
+        if (dynamic_cast<za0::ui::RoundKey*> (child) || dynamic_cast<za0::ui::FlatKey*> (child))
         {
             switches.clear();
             const auto centre = child->getLocalBounds().toFloat().getCentre().translated (float (child->getWidth()) * 0.2f, 0.0f);
@@ -68,18 +68,18 @@ int selfTest()
                 pressed.insert (switches[0].first);
         }
     bool all = true;
-    for (const auto& sw : z1::machine::kPanelSwitches) all = all && pressed.count (sw.code) == 1;
-    check (all && pressed.size() == std::size (z1::machine::kPanelSwitches), "34 panel switches send press + release");
+    for (const auto& sw : za0::machine::kPanelSwitches) all = all && pressed.count (sw.code) == 1;
+    check (all && pressed.size() == std::size (za0::machine::kPanelSwitches), "34 panel switches send press + release");
 
     // Keyboard: back of a key is soft, front is loud; release sends note off; glissando.
-    z1::ui::KeyboardView* kb = nullptr;
-    z1::ui::Joystick* joy = nullptr;
-    std::vector<z1::ui::Fader*> faders;
+    za0::ui::KeyboardView* kb = nullptr;
+    za0::ui::Joystick* joy = nullptr;
+    std::vector<za0::ui::Fader*> faders;
     for (auto* child : panel.getChildren())
     {
-        if (auto* k = dynamic_cast<z1::ui::KeyboardView*> (child)) kb = k;
-        if (auto* j = dynamic_cast<z1::ui::Joystick*> (child)) joy = j;
-        if (auto* f = dynamic_cast<z1::ui::Fader*> (child)) faders.push_back (f);
+        if (auto* k = dynamic_cast<za0::ui::KeyboardView*> (child)) kb = k;
+        if (auto* j = dynamic_cast<za0::ui::Joystick*> (child)) joy = j;
+        if (auto* f = dynamic_cast<za0::ui::Fader*> (child)) faders.push_back (f);
     }
     const float whiteW = float (kb->getWidth()) / 22.0f, h = float (kb->getHeight());
     notes.clear();
@@ -114,10 +114,10 @@ int selfTest()
     check (! master.empty() && master.back() < 0.01f, "MASTER VOLUME fader at the bottom = 0");
 
     // LEDs follow the machine.
-    panel.setLeds (std::uint16_t (1u << z1::machine::LedProg));
+    panel.setLeds (std::uint16_t (1u << za0::machine::LedProg));
     int lit = 0;
     for (auto* child : panel.getChildren())
-        if (auto* k = dynamic_cast<z1::ui::RoundKey*> (child); k && k->isLedOn()) ++lit;
+        if (auto* k = dynamic_cast<za0::ui::RoundKey*> (child); k && k->isLedOn()) ++lit;
     check (lit == 1, "LED bit 2 lights one key (PROG)");
 
     std::printf ("%s\n", failures == 0 ? "self-test passed" : "self-test FAILED");
@@ -125,7 +125,7 @@ int selfTest()
 }
 
 /// Application icon (1024 x 1024, transparent margin as in the macOS icon grid), flat design:
-/// the panel's light grey "Z1" lettering and its strip on a plain chassis-grey tile.
+/// the panel's light grey "ZA0" lettering and its strip on a plain chassis-grey tile.
 int writeIcon (const std::string& path)
 {
     constexpr int size = 1024;
@@ -135,25 +135,25 @@ int writeIcon (const std::string& path)
     const auto tile = juce::Rectangle<float> (100.0f, 100.0f, 824.0f, 824.0f);
     const float radius = 185.0f;
     // Flat tile in the panel's chassis grey: no gradient, shadow or outline.
-    g.setColour (z1::ui::colours::chassisTop);
+    g.setColour (za0::ui::colours::chassisTop);
     g.fillRoundedRectangle (tile, radius);
 
-    // Lettering, scaled to 52 % of the tile width, slightly above the centre.
-    auto z1 = z1::ui::PanelView::logoLettering();
+    // Lettering, scaled to 64 % of the tile width; the block (with its strip) is centred.
+    auto lettering = za0::ui::PanelView::logoLettering();
     // Exact extent of the curves (Path::getBounds includes the control points).
     juce::Rectangle<float> b;
-    for (juce::PathFlatteningIterator it (z1, {}, 0.01f); it.next();)
+    for (juce::PathFlatteningIterator it (lettering, {}, 0.01f); it.next();)
         b = b.isEmpty() ? juce::Rectangle<float> (it.x2, it.y2, 0.001f, 0.001f) : b.getUnion ({ it.x2, it.y2, 0.001f, 0.001f });
-    const float scale = tile.getWidth() * 0.52f / b.getWidth();
+    const float scale = tile.getWidth() * 0.64f / b.getWidth();
     const float w = b.getWidth() * scale, h = b.getHeight() * scale;
-    const float x = tile.getCentreX() - w * 0.5f, y = tile.getY() + tile.getHeight() * 0.22f;
-    z1.applyTransform (juce::AffineTransform::translation (-b.getX(), -b.getY()).scaled (scale).translated (x, y));
+    const float stripH = h * 17.0f / za0::ui::PanelView::kLetteringHeight, sq = stripH * 22.0f / 17.0f, gap = h * 0.3f;
+    const float x = tile.getCentreX() - w * 0.5f, y = tile.getCentreY() - (h + gap + stripH) * 0.5f;
+    lettering.applyTransform (juce::AffineTransform::translation (-b.getX(), -b.getY()).scaled (scale).translated (x, y));
     g.setColour (juce::Colour (0xffb2b6bd));
-    g.fillPath (z1);
+    g.fillPath (lettering);
 
     // Strip under the lettering: grey band, blue square, white square (same proportions).
-    const float stripH = h * 17.0f / 72.0f, sq = stripH * 22.0f / 17.0f;
-    const juce::Rectangle<float> strip (x, y + h + h * 0.22f, w, stripH);
+    const juce::Rectangle<float> strip (x, y + h + gap, w, stripH);
     g.setColour (juce::Colour (0xffb2b6bd));
     g.fillRect (strip.withWidth (w - 2.0f * sq));
     g.setColour (juce::Colour (0xff5a96e0));
@@ -200,28 +200,28 @@ int main (int argc, char** argv)
     }
     if (romDir.empty() || out.empty())
     {
-        std::puts ("usage: z1-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX");
+        std::puts ("usage: za0-snapshot --roms DIR [--ram FILE] [--seconds S] [--press NAME@T]... [--about] OUT_PREFIX");
         return 2;
     }
 
     std::string error;
-    auto fw = z1::FirmwareImage::load (romDir, z1::kFirmwareRev19, error);
+    auto fw = za0::FirmwareImage::load (romDir, za0::kFirmwareRev19, error);
     if (! fw.isValid()) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
     fw.applyBranding();
 
-    z1::machine::M1Machine m (fw);
+    za0::machine::M1Machine m (fw);
     if (! ramFile.empty())
     {
         std::vector<std::uint8_t> ram;
-        if (! z1::readFile (ramFile, ram) || ram.size() != m.ram().size()) { std::fprintf (stderr, "error: bad RAM file\n"); return 1; }
+        if (! za0::readFile (ramFile, ram) || ram.size() != m.ram().size()) { std::fprintf (stderr, "error: bad RAM file\n"); return 1; }
         std::copy (ram.begin(), ram.end(), m.ram().begin());
         m.reset();
     }
 
-    const auto clocksAt = [] (double t) { return std::uint64_t (t * double (z1::machine::M1Machine::kCpuClock)); };
+    const auto clocksAt = [] (double t) { return std::uint64_t (t * double (za0::machine::M1Machine::kCpuClock)); };
     for (const auto& [t, name] : presses)
     {
-        const int code = z1::machine::switchCode (name);
+        const int code = za0::machine::switchCode (name);
         if (code < 0) { std::fprintf (stderr, "error: unknown switch %s\n", name.c_str()); return 2; }
         if (clocksAt (t) > m.clock()) m.run (std::int64_t (clocksAt (t) - m.clock()));
         m.setSwitch (code, true);
@@ -230,7 +230,7 @@ int main (int argc, char** argv)
     }
     if (clocksAt (seconds) > m.clock()) m.run (std::int64_t (clocksAt (seconds) - m.clock()));
 
-    Z1DisplayState s;
+    Za0DisplayState s;
     const auto& lcd = m.lcd();
     for (int r = 0; r < 2; ++r)
         for (int c = 0; c < 40; ++c) s.chars[size_t (r * 40 + c)] = lcd.charAt (r, c);
@@ -242,21 +242,21 @@ int main (int argc, char** argv)
     int row = -1, col = -1;
     if (lcd.cursorPosition (row, col)) { s.cursorRow = std::int8_t (row); s.cursorColumn = std::int8_t (col); }
 
-    z1::ui::PanelView panel;
+    za0::ui::PanelView panel;
     panel.lcd().setState (s);
     panel.setLeds (s.leds);
     panel.setMasterVolume (1.0f);
 
     // The About box over the panel, as the SYSTEM menu shows it.
-    std::unique_ptr<z1::ui::AboutBox> aboutBox;
+    std::unique_ptr<za0::ui::AboutBox> aboutBox;
     if (about)
     {
-        z1::ui::AboutBox::Info info;
-        info.version = Z1_VERSION;
+        za0::ui::AboutBox::Info info;
+        info.version = ZA0_VERSION;
         info.format = "Standalone";
-        info.firmware = juce::String (z1::kFirmwareRev19.name) + " OK";
+        info.firmware = juce::String (za0::kFirmwareRev19.name) + " OK";
         info.romFolder = juce::File (juce::String (romDir)).getFullPathName();
-        aboutBox = std::make_unique<z1::ui::AboutBox> (info);
+        aboutBox = std::make_unique<za0::ui::AboutBox> (info);
         panel.addAndMakeVisible (*aboutBox);
         aboutBox->setBounds (panel.getLocalBounds());
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "Hd44780.h"
 
-namespace z1::machine {
+namespace za0::machine {
 
 void Hd44780::reset()
 {
@@ -97,4 +97,4 @@ std::string Hd44780::rowText (int row) const
     return s;
 }
 
-} // namespace z1::machine
+} // namespace za0::machine

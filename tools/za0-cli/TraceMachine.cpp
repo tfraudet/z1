@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace z1::tools {
+namespace za0::tools {
 
 bool parseRange (const std::string& s, Range& r)
 {
@@ -159,4 +159,4 @@ void TraceMachine::runInstrumented (std::uint64_t until)
     }
 }
 
-} // namespace z1::tools
+} // namespace za0::tools

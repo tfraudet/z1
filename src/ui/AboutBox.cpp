@@ -4,17 +4,17 @@
 #include "ui/PanelControls.h"
 #include "ui/PanelView.h"
 
-namespace z1::ui {
+namespace za0::ui {
 
 namespace {
 const juce::Colour kText { 0xffe6e7ea };
 const juce::Colour kDim { 0xff9a9ca2 };
 const juce::Colour kAccent { 0xff5a96e0 };      // blue square of the logo strip
-const char* const kUrl = "https://github.com/tfraudet/z1";
+const char* const kUrl = "https://github.com/tfraudet/za0";
 } // namespace
 
 AboutBox::AboutBox (const Info& info)
-    : info_ (info), link_ ("github.com/tfraudet/z1", juce::URL (kUrl))
+    : info_ (info), link_ ("github.com/tfraudet/za0", juce::URL (kUrl))
 {
     setWantsKeyboardFocus (true);
     link_.setFont (juce::Font (juce::FontOptions (14.0f)), false, juce::Justification::centredLeft);
@@ -73,7 +73,7 @@ void AboutBox::paint (juce::Graphics& g)
         y += hgt + gap;
     };
 
-    line ("Z1 Music Workstation", 26.0f, kText, true, 2.0f, true);
+    line ("ZA0 Music Workstation", 26.0f, kText, true, 2.0f, true);
     line ("Version " + info_.version + (info_.format.isNotEmpty() ? juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + info_.format : juce::String()),
           14.0f, kDim, false, 16.0f, true);
     line ("Low-level emulator of the Korg M1 (1988): the original firmware runs on an emulated "
@@ -89,7 +89,7 @@ void AboutBox::paint (juce::Graphics& g)
     g.drawHorizontalLine (int (c.getBottom() - 62.0f), c.getX() + 24.0f, c.getRight() - 24.0f);
     g.setColour (kDim);
     g.setFont (juce::Font (juce::FontOptions (11.0f)));
-    g.drawFittedText ("Korg and M1 are trademarks of Korg Inc. Z1 is an independent personal project, not affiliated with, "
+    g.drawFittedText ("Korg and M1 are trademarks of Korg Inc. ZA0 is an independent personal project, not affiliated with, "
                       "endorsed by or sponsored by Korg Inc. VST is a registered trademark of Steinberg Media Technologies GmbH.",
                       juce::Rectangle<float> (c.getX() + 32.0f, c.getBottom() - 54.0f, c.getWidth() - 64.0f - 112.0f, 40.0f).toNearestInt(),
                       juce::Justification::centredLeft, 3, 1.0f);
@@ -111,4 +111,4 @@ void AboutBox::close()
     if (onClose) juce::MessageManager::callAsync ([cb = onClose] { cb(); });
 }
 
-} // namespace z1::ui
+} // namespace za0::ui

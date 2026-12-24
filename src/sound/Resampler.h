@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace z1::sound {
+namespace za0::sound {
 
 class Resampler
 {
@@ -44,4 +44,4 @@ private:
     std::vector<float> coeffs_;
 };
 
-} // namespace z1::sound
+} // namespace za0::sound

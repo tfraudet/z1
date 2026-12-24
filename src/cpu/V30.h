@@ -10,7 +10,7 @@
 
 #include <cstdint>
 
-namespace z1::cpu {
+namespace za0::cpu {
 
 /// Everything outside the CPU core: memory, I/O space and the interrupt controller.
 class Bus
@@ -176,4 +176,4 @@ private:
     std::uint64_t totalCycles_ = 0;
 };
 
-} // namespace z1::cpu
+} // namespace za0::cpu

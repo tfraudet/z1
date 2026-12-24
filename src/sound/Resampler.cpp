@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace z1::sound {
+namespace za0::sound {
 
 namespace {
 constexpr double kCutoff = 0.42;     // of the input rate (13.1 kHz at 31.25 kHz)
@@ -112,4 +112,4 @@ int Resampler::process (const float* const* in, float* const* out, int n)
     return consumed;
 }
 
-} // namespace z1::sound
+} // namespace za0::sound

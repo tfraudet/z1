@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace z1::sysex {
+namespace za0::sysex {
 
 /// 8-bit to 7-bit packing used by the instrument's SysEx dumps (owner's manual, MIDI data format).
 /// Each group of up to 7 raw bytes becomes one prefix byte holding the high bits
@@ -17,4 +17,4 @@ bool unpack (const std::vector<std::uint8_t>& packed, std::vector<std::uint8_t>&
 
 constexpr std::size_t packedSize (std::size_t rawSize) { return rawSize + (rawSize + 6) / 7; }
 
-} // namespace z1::sysex
+} // namespace za0::sysex

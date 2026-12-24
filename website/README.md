@@ -1,4 +1,4 @@
-# Z1 website
+# ZA0 website
 
 The website is a static Astro project. It uses the project screenshot and icon in `../assets`, and builds download links from the latest published, non-prerelease GitHub Release. It does not host binaries or ROMs.
 
@@ -34,10 +34,10 @@ If you see `Cannot find module 'virtual:astro-icon'` during development, stop an
 
 In repository settings, enable Pages and select **GitHub Actions** as the source. `.github/workflows/pages.yml` builds and deploys changes from `main`, supports manual dispatch, and refreshes on published release events. The existing binary build workflow also invokes it directly after creating a tagged release: releases created with `GITHUB_TOKEN` do not reliably trigger another workflow through a release event. The deployment always builds the `main` branch website.
 
-The current configuration targets `https://tfraudet.github.io/z1/`. Update `site` and `base` in `astro.config.mjs` if the repository location or domain changes. GitHub Pages availability and visibility depend on the repository's visibility and GitHub plan. This repository is currently private; anonymous visitors cannot download private release assets, and public distribution requires appropriate repository/asset visibility and Pages configuration.
+The current configuration targets `https://tfraudet.github.io/za0/`. Update `site` and `base` in `astro.config.mjs` if the repository location or domain changes. GitHub Pages availability and visibility depend on the repository's visibility and GitHub plan. This repository is currently private; anonymous visitors cannot download private release assets, and public distribution requires appropriate repository/asset visibility and Pages configuration.
 
 ## Analytics
 
 Visits are counted with [Umami Cloud](https://cloud.umami.is) (cookieless). The script is added in `src/layouts/Layout.astro`, only in production builds where `UMAMI_WEBSITE_ID` is set (the Pages workflow reads it from the repository variable of the same name, **Settings > Secrets and variables > Actions > Variables**). It only counts visits on the host name of `site` in `astro.config.mjs` (`data-domains`), so local previews are not counted. To check the generated markup locally, run `UMAMI_WEBSITE_ID=<id> npm run build`.
 
-The website ID can be shared with other sites, so every pageview and event is tagged `z1` (`data-tag`, filterable in the dashboard) and carries `site: "z1"` and `lang` in its data. Custom events, set with `data-umami-event` attributes: `download` (with `platform`, `format` and `version`), `hero-download` and `footer-source`.
+The website ID can be shared with other sites, so every pageview and event is tagged `za0` (`data-tag`, filterable in the dashboard) and carries `site: "za0"` and `lang` in its data. Custom events, set with `data-umami-event` attributes: `download` (with `platform`, `format` and `version`), `hero-download` and `footer-source`.

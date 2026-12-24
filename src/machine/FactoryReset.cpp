@@ -3,7 +3,7 @@
 
 #include "Panel.h"
 
-namespace z1::machine {
+namespace za0::machine {
 
 void runSeconds (M1Machine& m, double seconds)
 {
@@ -70,4 +70,4 @@ bool factoryReset (M1Machine& m, const std::vector<std::uint8_t>& sysex, std::st
     return true;
 }
 
-} // namespace z1::machine
+} // namespace za0::machine

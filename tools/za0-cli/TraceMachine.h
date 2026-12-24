@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace z1::tools {
+namespace za0::tools {
 
 struct Range
 {
@@ -82,4 +82,4 @@ private:
     bool pendingIndirect_ = false;
 };
 
-} // namespace z1::tools
+} // namespace za0::tools
