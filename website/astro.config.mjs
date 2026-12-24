@@ -6,4 +6,6 @@ export default defineConfig({
   base: '/za0',
   output: 'static',
   integrations: [icon()],
+  // The screenshot and the icon are imported from the assets folder of the repository.
+  vite: { server: { fs: { allow: ['.', '../assets'] } } },
 });
