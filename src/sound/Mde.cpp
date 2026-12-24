@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace z1::sound {
+namespace za0::sound {
 
 namespace {
 
@@ -259,4 +259,4 @@ void Mde::process (const float* in, float* out) noexcept
     out[3] = std::clamp (dac[0], -kMemLimit, kMemLimit);
 }
 
-} // namespace z1::sound
+} // namespace za0::sound

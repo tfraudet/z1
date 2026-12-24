@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <string>
 
-namespace z1::machine {
+namespace za0::machine {
 
 class Hd44780
 {
@@ -61,4 +61,4 @@ private:
     std::uint32_t revision_ = 0;
 };
 
-} // namespace z1::machine
+} // namespace za0::machine

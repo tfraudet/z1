@@ -18,7 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace z1::sound {
+namespace za0::sound {
 
 class SoundChips
 {
@@ -131,4 +131,4 @@ private:
     std::size_t pcmWords_ = 0;
 };
 
-} // namespace z1::sound
+} // namespace za0::sound

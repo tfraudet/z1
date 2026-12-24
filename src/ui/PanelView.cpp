@@ -4,7 +4,7 @@
 #include "machine/M1Machine.h"
 #include "machine/Panel.h"
 
-namespace z1::ui {
+namespace za0::ui {
 
 namespace {
 using machine::switchCode;
@@ -390,14 +390,12 @@ juce::Path PanelView::logoLettering()
 {
     const float right = kLogoRight;                   // right edge of the block
     // Proportions measured on the reference lettering: stroke = 0.2 h, rounded shoulders only
-    // where a diagonal meets a straight stroke, square stroke ends, and a "1" whose head is
-    // barely wider than the stem (square top left, rounded top right).
+    // where a diagonal meets a straight stroke, square stroke ends. The "A" and the "0" are drawn
+    // with the same stroke; their counters are holes (even-odd filling).
     const float h = kLetteringHeight, y0 = kLogoTop;
     const float stroke = h * 0.20f;
-    const float zW = h * 0.86f, gap = h * 0.23f;
-    const float headExt = stroke * 0.22f, headH = h * 0.19f, bevel = h * 0.035f;
-    const float oneW = headExt + stroke;
-    const float x0 = right - (zW + gap + oneW);
+    const float zW = h * 0.86f, aW = h * 0.92f, oW = h * 0.74f, gap = h * 0.10f;
+    const float x0 = right - (zW + gap + aW + gap + oW);
 
     // "Z": the diagonal joins the top bar and the bottom bar; its two edges are parallel,
     // `dd` apart horizontally, for a perpendicular thickness of 0.92 stroke. The two rounded
@@ -439,11 +437,20 @@ juce::Path PanelView::logoLettering()
     for (int i = 0; i < 20; ++i) ext += zW - shoulderRight (makeZ (ext));
     const auto zShape = makeZ (ext);
 
-    // "1": stem plus a slightly wider head, bevelled into the stem on the left.
-    const std::vector<std::pair<juce::Point<float>, float>> oneShape {
-        { { 0.0f, 0.0f }, sharp },                   { { oneW, 0.0f }, stroke * 0.42f },
-        { { oneW, h }, sharp },                      { { headExt, h }, sharp },
-        { { headExt, headH + bevel }, 0.4f },        { { 0.0f, headH }, sharp },
+    // "A": two legs of the same slope joined by a flat, rounded top, and a crossbar. `inner`
+    // is the distance from the axis to the inner edge of a leg (0 at the top of the counter).
+    const float cx = aW * 0.5f, topHalf = h * 0.13f, slope = (cx - topHalf) / h;
+    const float legW = 0.92f * stroke * std::sqrt (1.0f + slope * slope);
+    const auto inner = [&] (float y) { return topHalf + slope * y - legW; };
+    const float barTop = h * 0.59f, barBottom = h * 0.76f, counterTop = (legW - topHalf) / slope;
+    const std::vector<std::pair<juce::Point<float>, float>> aShape {
+        { { 0.0f, h }, sharp },                      { { cx - topHalf, 0.0f }, stroke * 0.6f },
+        { { cx + topHalf, 0.0f }, stroke * 0.6f },   { { aW, h }, sharp },
+        { { aW - legW, h }, sharp },                 { { cx + inner (barBottom), barBottom }, 0.4f },
+        { { cx - inner (barBottom), barBottom }, 0.4f }, { { legW, h }, sharp },
+    };
+    const std::vector<std::pair<juce::Point<float>, float>> aCounter {
+        { { cx, counterTop }, 0.4f }, { { cx + inner (barTop), barTop }, 0.4f }, { { cx - inner (barTop), barTop }, 0.4f },
     };
 
     auto roundedPolygon = [] (const std::vector<std::pair<juce::Point<float>, float>>& pts, juce::Point<float> origin)
@@ -466,13 +473,18 @@ juce::Path PanelView::logoLettering()
 
     juce::Path logo;
     logo.addPath (roundedPolygon (zShape, { x0, y0 }));
-    logo.addPath (roundedPolygon (oneShape, { x0 + zW + gap, y0 }));
+    logo.addPath (roundedPolygon (aShape, { x0 + zW + gap, y0 }));
+    logo.addPath (roundedPolygon (aCounter, { x0 + zW + gap, y0 }));
+    const juce::Rectangle<float> zero (right - oW, y0, oW, h);
+    logo.addRoundedRectangle (zero, h * 0.27f);
+    logo.addRoundedRectangle (zero.reduced (stroke), h * 0.10f);
+    logo.setUsingNonZeroWinding (false);
     return logo;
 }
 
 void PanelView::paintLogo (juce::Graphics& g)
 {
-    // Logo block in the top right corner: solid light grey "Z1", the description
+    // Logo block in the top right corner: solid light grey "ZA0", the description
     // strip (grey / blue / white) and the feature list. Nothing else is printed there.
     const float right = kLogoRight, y0 = kLogoTop, h = kLetteringHeight;
     const auto logo = logoLettering();
@@ -482,21 +494,17 @@ void PanelView::paintLogo (juce::Graphics& g)
     g.setColour (grey);
     g.fillPath (logo);
 
-    // Strip: grey band with white lettering, then a blue and a white square. As on the
-    // instrument, the band starts so that the K of WORKSTATION lines up with the left edge of
-    // the Z (exact extent of the curves: Path::getBounds includes the control points).
+    // Strip, as wide as the lettering: grey band with white text, then a blue and a white square
+    // (exact extent of the curves: Path::getBounds includes the control points).
     float zLeft = right;
     for (juce::PathFlatteningIterator it (logo, {}, 0.01f); it.next();) zLeft = juce::jmin (zLeft, it.x2);
     const auto font = legendFont (8.0f);
     const float indent = 6.0f;
     juce::GlyphArrangement text;
     text.addLineOfText (font, "MUSIC WORKSTATION", 0.0f, 0.0f);
-    float kOffset = 0.0f;
-    for (int i = 0; i < text.getNumGlyphs(); ++i)
-        if (text.getGlyph (i).getCharacter() == 'K') { kOffset = text.getGlyph (i).getLeft(); break; }
     const float stripH = 17.0f, sq = 22.0f;
-    const float stripW = right - (zLeft - kOffset - indent);
-    const juce::Rectangle<float> strip (right - stripW, y0 + h + 16.0f, stripW, stripH);
+    const float stripW = right - zLeft;
+    const juce::Rectangle<float> strip (zLeft, y0 + h + 16.0f, stripW, stripH);
     g.setColour (juce::Colour (0xffdfe6ee));
     g.fillRect (strip.withLeft (strip.getRight() - sq));
     g.setColour (juce::Colour (0xff5a96e0));
@@ -516,4 +524,4 @@ void PanelView::paintLogo (juce::Graphics& g)
                     juce::Justification::centredRight);
 }
 
-} // namespace z1::ui
+} // namespace za0::ui

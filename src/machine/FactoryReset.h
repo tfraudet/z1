@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace z1::machine {
+namespace za0::machine {
 
 /// Runs the machine for `seconds` of emulated time.
 void runSeconds (M1Machine& m, double seconds);
@@ -28,4 +28,4 @@ bool lcdContains (const M1Machine& m, const std::string& text);
 /// The firmware parses the dump itself (H19). Returns false and fills `error` on failure.
 bool factoryReset (M1Machine& m, const std::vector<std::uint8_t>& allDataSysex, std::string& error);
 
-} // namespace z1::machine
+} // namespace za0::machine

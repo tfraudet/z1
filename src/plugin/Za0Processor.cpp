@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include "plugin/Z1Processor.h"
+#include "plugin/Za0Processor.h"
 
 #include "machine/FactoryReset.h"
 #include "machine/Panel.h"
-#include "plugin/Z1Editor.h"
+#include "plugin/SupportFolder.h"
+#include "plugin/Za0Editor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,15 +15,16 @@ namespace {
 constexpr double kMinSwitchHoldSeconds = 0.06;   // the firmware scans the switch matrix every ~37 ms
 }
 
-Z1Processor::Z1Processor()
+Za0Processor::Za0Processor()
     : AudioProcessor (BusesProperties()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Out 3/4", juce::AudioChannelSet::stereo(), false))
 {
-    // ROM folder, by priority: Z1_ROM_DIR, the folder chosen with SYSTEM (machine-wide
+    // ROM folder, by priority: ZA0_ROM_DIR, the folder chosen with SYSTEM (machine-wide
     // preference, not saved in projects), then the default support folder.
+    za0::support::migrateLegacyFolder();
     defaultRomDirectory().createDirectory();
-    if (auto env = juce::SystemStats::getEnvironmentVariable ("Z1_ROM_DIR", {}); env.isNotEmpty())
+    if (auto env = juce::SystemStats::getEnvironmentVariable ("ZA0_ROM_DIR", {}); env.isNotEmpty())
         romDirectory_ = juce::File (env);
     else if (auto chosen = juce::File (preferences()->getValue ("romDirectory")); chosen.isDirectory())
         romDirectory_ = chosen;
@@ -44,42 +46,38 @@ Z1Processor::Z1Processor()
     loadRoms();
 }
 
-Z1Processor::~Z1Processor()
+Za0Processor::~Za0Processor()
 {
     pool_.removeAllJobs (true, 10000);
     if (hasCard()) ejectCard();
 }
 
-juce::File Z1Processor::supportDirectory()
+juce::File Za0Processor::supportDirectory()
 {
-   #if JUCE_MAC
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Application Support/Zazart/Z1");
-   #else
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Zazart/Z1");
-   #endif
+    return za0::support::directory();
 }
 
-juce::File Z1Processor::defaultRomDirectory()
+juce::File Za0Processor::defaultRomDirectory()
 {
     return supportDirectory().getChildFile ("roms");
 }
 
-std::unique_ptr<juce::PropertiesFile> Z1Processor::preferences()
+std::unique_ptr<juce::PropertiesFile> Za0Processor::preferences()
 {
-    // Shared by every instance, plugin or standalone: Zazart/Z1/Preferences.settings.
+    // Shared by every instance, plugin or standalone: Zazart/ZA0/Preferences.settings.
     // Opened on demand (rarely used), so no object outlives the JUCE message thread.
     return std::make_unique<juce::PropertiesFile> (supportDirectory().getChildFile ("Preferences.settings"),
                                                    juce::PropertiesFile::Options());
 }
 
-void Z1Processor::saveDefaultEditorScale (float scale)
+void Za0Processor::saveDefaultEditorScale (float scale)
 {
     auto prefs = preferences();
     prefs->setValue ("windowScale", double (scale));
     prefs->saveIfNeeded();
 }
 
-void Z1Processor::setRomDirectory (const juce::File& dir)
+void Za0Processor::setRomDirectory (const juce::File& dir)
 {
     romDirectory_ = dir;
     // Remember the choice for every instance; choosing the default folder clears it.
@@ -90,17 +88,17 @@ void Z1Processor::setRomDirectory (const juce::File& dir)
     loadRoms();
 }
 
-void Z1Processor::loadRoms()
+void Za0Processor::loadRoms()
 {
     // The dumps may sit directly in the folder or in a "korgm1" subfolder (MAME layout).
     std::string error;
-    auto fw = std::make_unique<z1::FirmwareImage> (
-        z1::FirmwareImage::load (romDirectory_.getFullPathName().toStdString(), z1::kFirmwareRev19, error));
+    auto fw = std::make_unique<za0::FirmwareImage> (
+        za0::FirmwareImage::load (romDirectory_.getFullPathName().toStdString(), za0::kFirmwareRev19, error));
     if (const auto sub = romDirectory_.getChildFile ("korgm1"); ! fw->isValid() && sub.isDirectory())
     {
         std::string subError;
-        auto alt = std::make_unique<z1::FirmwareImage> (
-            z1::FirmwareImage::load (sub.getFullPathName().toStdString(), z1::kFirmwareRev19, subError));
+        auto alt = std::make_unique<za0::FirmwareImage> (
+            za0::FirmwareImage::load (sub.getFullPathName().toStdString(), za0::kFirmwareRev19, subError));
         if (alt->isValid()) fw = std::move (alt);
     }
 
@@ -115,18 +113,18 @@ void Z1Processor::loadRoms()
 
     // PCM and DSP mask ROMs: optional, the instrument is silent without them.
     std::string pcmError;
-    auto pcm = std::make_unique<z1::PcmRom> (z1::PcmRom::load (romDirectory_.getFullPathName().toStdString(), pcmError));
+    auto pcm = std::make_unique<za0::PcmRom> (za0::PcmRom::load (romDirectory_.getFullPathName().toStdString(), pcmError));
     if (const auto sub = romDirectory_.getChildFile ("korgm1"); ! pcm->isValid() && sub.isDirectory())
     {
         std::string subError;
-        auto alt = std::make_unique<z1::PcmRom> (z1::PcmRom::load (sub.getFullPathName().toStdString(), subError));
+        auto alt = std::make_unique<za0::PcmRom> (za0::PcmRom::load (sub.getFullPathName().toStdString(), subError));
         if (alt->isValid()) pcm = std::move (alt);
     }
 
     if (fw->isValid())
     {
         fw->applyBranding();
-        romStatus_ = juce::String (z1::kFirmwareRev19.name) + " OK";
+        romStatus_ = juce::String (za0::kFirmwareRev19.name) + " OK";
         romStatus_ += pcm->isValid() ? ", PCM OK" : ", no sound: " + juce::String (pcmError);
         const juce::SpinLock::ScopedLockType lock (machineLock_);
         machine_.reset();
@@ -149,7 +147,7 @@ void Z1Processor::loadRoms()
     loadFactoryDataIfBlank();
 }
 
-bool Z1Processor::isBlankMemory (const std::vector<std::uint8_t>& ram)
+bool Za0Processor::isBlankMemory (const std::vector<std::uint8_t>& ram)
 {
     // Never initialised, or initialised by the firmware without any data loaded: the 100
     // programs and the 100 combinations all carry their default name.
@@ -166,7 +164,7 @@ bool Z1Processor::isBlankMemory (const std::vector<std::uint8_t>& ram)
     return count ("Init Prog") >= 100 && count ("Init Combi") >= 100;
 }
 
-void Z1Processor::loadFactoryDataIfBlank()
+void Za0Processor::loadFactoryDataIfBlank()
 {
     // First launch: load the factory data found in the support folder, as if the user had chosen
     // SYSTEM > Factory reset. A memory with real data restored meanwhile by the host wins.
@@ -184,7 +182,7 @@ void Z1Processor::loadFactoryDataIfBlank()
                        true, nullptr);
 }
 
-juce::File Z1Processor::findFactoryData()
+juce::File Za0Processor::findFactoryData()
 {
     for (const auto& f : supportDirectory().findChildFiles (juce::File::findFiles, false, "*.syx"))
         if (f.getFileName().equalsIgnoreCase ("M1preld.syx"))
@@ -193,9 +191,9 @@ juce::File Z1Processor::findFactoryData()
 }
 
 /// Must be called with machineLock_ held.
-void Z1Processor::createMachine (const std::vector<std::uint8_t>* ram)
+void Za0Processor::createMachine (const std::vector<std::uint8_t>* ram)
 {
-    machine_ = std::make_unique<z1::machine::M1Machine> (*firmware_);
+    machine_ = std::make_unique<za0::machine::M1Machine> (*firmware_);
     machine_->setSoundRoms (pcm_.get());
     scriptSize_ = scriptPos_ = 0;
     if (ram && ram->size() == machine_->ram().size())
@@ -205,15 +203,15 @@ void Z1Processor::createMachine (const std::vector<std::uint8_t>* ram)
         scheduleSelection (*ram);
     }
     machine_->setMidiOut ([this] (std::uint8_t b) { midiOutByte (b); });
-    using M = z1::machine::M1Machine;
+    using M = za0::machine::M1Machine;
     lastAdc_ = { machine_->adc (M::AdcPitch), machine_->adc (M::AdcModulation), machine_->adc (M::AdcValue) };
     pendingRelease_ = 0;
     lastLcdRevision_ = ~0u;
 }
 
-void Z1Processor::prepareToPlay (double sampleRate, int)
+void Za0Processor::prepareToPlay (double sampleRate, int)
 {
-    using z1::sound::SoundChips;
+    using za0::sound::SoundChips;
     sampleRate_ = sampleRate > 0 ? sampleRate : 44100.0;
     ratio_ = SoundChips::kSampleRate / sampleRate_;
 
@@ -227,7 +225,7 @@ void Z1Processor::prepareToPlay (double sampleRate, int)
     setLatencySamples (juce::roundToInt (resampler_.latency() / ratio_));
 }
 
-bool Z1Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool Za0Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     // Outputs 1/2 always; outputs 3/4 optional (they also reach 1/2 through the program's
     // output 3/4 pans).
@@ -241,17 +239,17 @@ bool Z1Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
 }
 
 // --- UI commands -----------------------------------------------------------------
-void Z1Processor::push (const Command& c)
+void Za0Processor::push (const Command& c)
 {
     const juce::SpinLock::ScopedLockType lock (pushLock_);
     const auto scope = commandFifo_.write (1);
     if (scope.blockSize1 > 0) commands_[size_t (scope.startIndex1)] = c;
 }
 
-void Z1Processor::applyCommands()
+void Za0Processor::applyCommands()
 {
     auto& m = *machine_;
-    const auto minHold = std::uint64_t (kMinSwitchHoldSeconds * z1::machine::M1Machine::kCpuClock);
+    const auto minHold = std::uint64_t (kMinSwitchHoldSeconds * za0::machine::M1Machine::kCpuClock);
 
     const auto scope = commandFifo_.read (commandFifo_.getNumReady());
     auto apply = [&] (const Command& c)
@@ -283,10 +281,10 @@ void Z1Processor::applyCommands()
             }
 }
 
-void Z1Processor::scheduleSelection (const std::vector<std::uint8_t>& ram)
+void Za0Processor::scheduleSelection (const std::vector<std::uint8_t>& ram)
 {
-    using M = z1::machine::M1Machine;
-    using z1::machine::switchCode;
+    using M = za0::machine::M1Machine;
+    using za0::machine::switchCode;
     scriptSize_ = scriptPos_ = 0;
     scriptStart_ = machine_->clock();
     if (ram.size() <= M::kRamCombi) return;
@@ -307,21 +305,21 @@ void Z1Processor::scheduleSelection (const std::vector<std::uint8_t>& ram)
     }
 }
 
-void Z1Processor::runSelectionScript()
+void Za0Processor::runSelectionScript()
 {
     auto& m = *machine_;
     while (scriptPos_ < scriptSize_)
     {
         const auto& s = script_[size_t (scriptPos_)];
-        if (double (m.clock() - scriptStart_) < s.at * z1::machine::M1Machine::kCpuClock) break;
+        if (double (m.clock() - scriptStart_) < s.at * za0::machine::M1Machine::kCpuClock) break;
         m.setSwitch (s.code, s.down);
         ++scriptPos_;
     }
 }
 
-void Z1Processor::applyControlParameters()
+void Za0Processor::applyControlParameters()
 {
-    using M = z1::machine::M1Machine;
+    using M = za0::machine::M1Machine;
     const auto code = [] (float v) { return juce::jlimit (0, 255, juce::roundToInt (v * 255.0f)); };
     const std::array<int, 3> now { code ((joystickX_->get() + 1.0f) * 0.5f), code ((joystickY_->get() + 1.0f) * 0.5f),
                                    code (value_->get()) };
@@ -335,7 +333,7 @@ void Z1Processor::applyControlParameters()
 }
 
 // --- display snapshot -----------------------------------------------------------
-void Z1Processor::publishDisplay()
+void Za0Processor::publishDisplay()
 {
     const auto& lcd = machine_->lcd();
     if (lcd.revision() == lastLcdRevision_ && machine_->leds() == lastLeds_) return;
@@ -360,7 +358,7 @@ void Z1Processor::publishDisplay()
     displaySequence_.fetch_add (1, std::memory_order_release);
 }
 
-bool Z1Processor::readDisplay (Z1DisplayState& out, std::uint32_t& sequence) const
+bool Za0Processor::readDisplay (Za0DisplayState& out, std::uint32_t& sequence) const
 {
     const auto seq = displaySequence_.load (std::memory_order_acquire);
     if (seq == sequence) return false;
@@ -372,7 +370,7 @@ bool Z1Processor::readDisplay (Z1DisplayState& out, std::uint32_t& sequence) con
 }
 
 // --- MIDI OUT -----------------------------------------------------------------------
-void Z1Processor::midiOutByte (std::uint8_t b)
+void Za0Processor::midiOutByte (std::uint8_t b)
 {
     if (! midiOutTarget_ || b == 0xFE) return;     // active sensing is not forwarded
 
@@ -409,13 +407,13 @@ void Z1Processor::midiOutByte (std::uint8_t b)
 }
 
 // --- audio ------------------------------------------------------------------------------
-void Z1Processor::renderInternal (int n)
+void Za0Processor::renderInternal (int n)
 {
-    using z1::sound::SoundChips;
+    using za0::sound::SoundChips;
     while (n > 0)
     {
         const int k = std::min (n, int (buses_[0].size()));
-        float* out[z1::sound::Mde::kOutputs] { buses_[0].data(), buses_[1].data(), buses_[2].data(), buses_[3].data() };
+        float* out[za0::sound::Mde::kOutputs] { buses_[0].data(), buses_[1].data(), buses_[2].data(), buses_[3].data() };
         machine_->render (k, out);
 
         const int room = std::min (k, int (fifo_[0].size()) - fifoCount_);
@@ -427,7 +425,7 @@ void Z1Processor::renderInternal (int n)
     }
 }
 
-void Z1Processor::renderHost (float* const* outs, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi)
+void Za0Processor::renderHost (float* const* outs, int n, int hostOffset, int hostEnd, const juce::MidiBuffer& midi)
 {
     // Sound chip samples needed by the resampler for `n` output samples (with margin).
     const int needed = int (std::ceil (n * ratio_)) + 4;
@@ -456,7 +454,7 @@ void Z1Processor::renderHost (float* const* outs, int n, int hostOffset, int hos
     fifoCount_ = keep;
 }
 
-void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void Za0Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
@@ -504,15 +502,15 @@ void Z1Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     lastGain_ = gain;
 }
 
-juce::AudioProcessorEditor* Z1Processor::createEditor()
+juce::AudioProcessorEditor* Za0Processor::createEditor()
 {
-    return new Z1Editor (*this);
+    return new Za0Editor (*this);
 }
 
 // --- card slot ---------------------------------------------------------------------------
-bool Z1Processor::insertCard (const juce::File& file, bool readOnly, juce::String& error)
+bool Za0Processor::insertCard (const juce::File& file, bool readOnly, juce::String& error)
 {
-    std::vector<std::uint8_t> image (z1::machine::M1Machine::kCardSize, 0xFF);
+    std::vector<std::uint8_t> image (za0::machine::M1Machine::kCardSize, 0xFF);
     if (file.existsAsFile())
     {
         juce::MemoryBlock data;
@@ -539,7 +537,7 @@ bool Z1Processor::insertCard (const juce::File& file, bool readOnly, juce::Strin
     return true;
 }
 
-void Z1Processor::flushCard()
+void Za0Processor::flushCard()
 {
     if (cardFile_ == juce::File() || cardReadOnly_) return;
     std::vector<std::uint8_t> image;
@@ -554,7 +552,7 @@ void Z1Processor::flushCard()
     cardFile_.replaceWithData (image.data(), image.size());
 }
 
-void Z1Processor::ejectCard()
+void Za0Processor::ejectCard()
 {
     flushCard();
     {
@@ -566,7 +564,7 @@ void Z1Processor::ejectCard()
 }
 
 // --- factory reset ------------------------------------------------------------------------
-void Z1Processor::factoryReset (const juce::File& syx, std::function<void (juce::String)> onDone)
+void Za0Processor::factoryReset (const juce::File& syx, std::function<void (juce::String)> onDone)
 {
     if (! firmware_) { onDone ("No firmware loaded"); return; }
 
@@ -578,16 +576,16 @@ void Z1Processor::factoryReset (const juce::File& syx, std::function<void (juce:
                        false, std::move (onDone));
 }
 
-void Z1Processor::startFactoryReset (std::vector<std::uint8_t> data, bool automatic, std::function<void (juce::String)> onDone)
+void Za0Processor::startFactoryReset (std::vector<std::uint8_t> data, bool automatic, std::function<void (juce::String)> onDone)
 {
     if (! firmware_) return;
     loadingFactoryData_ = true;
     pool_.addJob ([this, fw = *firmware_, sysex = std::move (data), automatic, callback = std::move (onDone)]
     {
         // A private machine runs the whole procedure (~30 s of emulated time) off the audio thread.
-        z1::machine::M1Machine scratch (fw);
+        za0::machine::M1Machine scratch (fw);
         std::string error;
-        const bool ok = z1::machine::factoryReset (scratch, sysex, error);
+        const bool ok = za0::machine::factoryReset (scratch, sysex, error);
         if (ok && ! (automatic && stateRestored_.load()))
         {
             const juce::SpinLock::ScopedLockType lock (machineLock_);
@@ -606,9 +604,9 @@ void Z1Processor::startFactoryReset (std::vector<std::uint8_t> data, bool automa
 }
 
 // --- state ---------------------------------------------------------------------------------
-void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
+void Za0Processor::getStateInformation (juce::MemoryBlock& destData)
 {
-    juce::ValueTree state ("Z1State");
+    juce::ValueTree state ("Za0State");
     state.setProperty ("version", 2, nullptr);
     state.setProperty ("master", masterVolume_->get(), nullptr);
     state.setProperty ("value", value_->get(), nullptr);
@@ -631,10 +629,11 @@ void Z1Processor::getStateInformation (juce::MemoryBlock& destData)
     state.writeToStream (out);
 }
 
-void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
+void Za0Processor::setStateInformation (const void* data, int sizeInBytes)
 {
     auto state = juce::ValueTree::readFromData (data, static_cast<size_t> (sizeInBytes));
-    if (! state.isValid() || ! state.hasType ("Z1State"))
+    // "Z1State": saved under the former name (settings of the standalone app, copied from Z1).
+    if (! state.isValid() || ! (state.hasType ("Za0State") || state.hasType ("Z1State")))
         return;
 
     if (state.hasProperty ("master")) *masterVolume_ = float (state.getProperty ("master"));
@@ -647,7 +646,7 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
 
     juce::MemoryBlock ram;
     if (ram.fromBase64Encoding (state.getProperty ("ram").toString())
-        && ram.getSize() == z1::machine::M1Machine::kRamSize)
+        && ram.getSize() == za0::machine::M1Machine::kRamSize)
     {
         std::vector<std::uint8_t> restored (static_cast<const std::uint8_t*> (ram.getData()),
                                            static_cast<const std::uint8_t*> (ram.getData()) + ram.getSize());
@@ -678,5 +677,5 @@ void Z1Processor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new Z1Processor();
+    return new Za0Processor();
 }

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace z1 {
+namespace za0 {
 
 /// The sound ROMs of the main board, supplied by the user at runtime (never embedded):
 /// - eight 4 Mbit PCM mask ROMs, 2 M words of 16-bit signed samples. IC36-IC39 hold the
@@ -35,4 +35,4 @@ private:
     std::vector<std::uint8_t> maskRom_;
 };
 
-} // namespace z1
+} // namespace za0

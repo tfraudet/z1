@@ -3,16 +3,16 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include "plugin/Z1Processor.h"
+#include "plugin/Za0Processor.h"
 #include "ui/AboutBox.h"
 #include "ui/PanelView.h"
 
-/// Plugin window: the skeuomorphic Z1 panel, scaled to the window size (fixed ratio).
-class Z1Editor final : public juce::AudioProcessorEditor, private juce::Timer
+/// Plugin window: the skeuomorphic ZA0 panel, scaled to the window size (fixed ratio).
+class Za0Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit Z1Editor (Z1Processor&);
-    ~Z1Editor() override;
+    explicit Za0Editor (Za0Processor&);
+    ~Za0Editor() override;
 
     void paint (juce::Graphics&) override {}
     void resized() override;
@@ -30,10 +30,10 @@ private:
     void setScale (float scale);
     void updateScale();
 
-    Z1Processor& processor_;
-    z1::ui::PanelView panel_;
+    Za0Processor& processor_;
+    za0::ui::PanelView panel_;
     std::unique_ptr<juce::FileChooser> chooser_;
-    std::unique_ptr<z1::ui::AboutBox> about_;
+    std::unique_ptr<za0::ui::AboutBox> about_;
     std::uint32_t displaySequence_ = 0;
     bool busy_ = false;          // factory reset in progress
     bool loadingShown_ = false;  // "loading the factory data" message on the LCD
@@ -41,5 +41,5 @@ private:
     bool ready_ = false;         // constructed: resized() may record the window scale
     bool scaleChosen_ = false;   // resized by the user: to be saved as the default scale
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Z1Editor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Za0Editor)
 };

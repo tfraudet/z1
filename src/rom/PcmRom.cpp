@@ -6,7 +6,7 @@
 
 #include <cctype>
 
-namespace z1 {
+namespace za0 {
 
 namespace {
 
@@ -113,4 +113,4 @@ PcmRom PcmRom::load (const std::string& directory, std::string& error)
     return {};
 }
 
-} // namespace z1
+} // namespace za0

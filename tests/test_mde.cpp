@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-using z1::sound::Mde;
+using za0::sound::Mde;
 
 namespace {
 

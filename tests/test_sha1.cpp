@@ -5,7 +5,7 @@
 
 #include <string>
 
-using z1::Sha1;
+using za0::Sha1;
 
 TEST_CASE ("SHA-1 known vectors", "[sha1]")
 {

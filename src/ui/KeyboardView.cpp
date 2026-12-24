@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/KeyboardView.h"
 
-namespace z1::ui {
+namespace za0::ui {
 
 namespace {
 constexpr float kFrontRadius = 5.0f;   // front corners of the white keys
@@ -212,4 +212,4 @@ void KeyboardView::mouseUp (const juce::MouseEvent&)
     release();
 }
 
-} // namespace z1::ui
+} // namespace za0::ui

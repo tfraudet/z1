@@ -19,7 +19,7 @@
 #include <functional>
 #include <vector>
 
-namespace z1::machine {
+namespace za0::machine {
 
 /// Observer for reverse engineering and tests. Not called on the hot path when unset.
 class Probe
@@ -207,4 +207,4 @@ private:
     std::uint64_t clock_ = 0;
 };
 
-} // namespace z1::machine
+} // namespace za0::machine

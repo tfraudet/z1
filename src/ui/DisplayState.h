@@ -5,7 +5,7 @@
 #include <cstdint>
 
 /// Snapshot of the front panel outputs, published by the audio thread.
-struct Z1DisplayState
+struct Za0DisplayState
 {
     std::array<std::uint8_t, 80> chars {};       ///< 2 rows x 40 character codes
     std::array<std::uint8_t, 64> cgram {};       ///< user glyphs 0-7, 8 rows of 5 bits

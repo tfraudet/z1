@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The Z1 front panel, laid out in fixed logical coordinates (kWidth x kHeight)
+// The ZA0 front panel, laid out in fixed logical coordinates (kWidth x kHeight)
 // and scaled as a whole by the editor.
 #pragma once
 
@@ -8,7 +8,7 @@
 #include "ui/LcdDisplay.h"
 #include "ui/PanelControls.h"
 
-namespace z1::ui {
+namespace za0::ui {
 
 class PanelView final : public juce::Component
 {
@@ -43,14 +43,14 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override {}
 
-    /// Draws the logo block (the "Z1" lettering, the MUSIC WORKSTATION strip and the feature
-    /// list) in panel coordinates: it spans about x 1264-1414, y 30-179 (also used by the About box).
+    /// Draws the logo block (the "ZA0" lettering, the MUSIC WORKSTATION strip and the feature
+    /// list) in panel coordinates: it spans about x 1264-1414, y 30-158 (also used by the About box).
     static void paintLogo (juce::Graphics&);
-    static constexpr float kLogoLeft = 1264.0f, kLogoTop = 30.0f, kLogoRight = 1414.0f, kLogoBottom = 179.0f;
-    /// The "Z1" lettering alone, in panel coordinates (right edge kLogoRight, top kLogoTop,
+    static constexpr float kLogoLeft = 1264.0f, kLogoTop = 30.0f, kLogoRight = 1414.0f, kLogoBottom = 158.0f;
+    /// The "ZA0" lettering alone, in panel coordinates (right edge kLogoRight, top kLogoTop,
     /// kLetteringHeight high). Also used for the application icon.
     static juce::Path logoLettering();
-    static constexpr float kLetteringHeight = 72.0f;
+    static constexpr float kLetteringHeight = 51.0f;
 
 private:
     /// `area` is in the coordinates of the original layout; `zoom` places it on the panel.
@@ -77,4 +77,4 @@ private:
     bool masterDragging_ = false, valueDragging_ = false;
 };
 
-} // namespace z1::ui
+} // namespace za0::ui

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace z1::sound {
+namespace za0::sound {
 
 namespace {
 
@@ -273,4 +273,4 @@ void SoundChips::render (int n, float* const* buses)
     }
 }
 
-} // namespace z1::sound
+} // namespace za0::sound

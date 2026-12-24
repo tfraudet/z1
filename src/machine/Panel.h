@@ -13,7 +13,7 @@
 #include <cstring>
 #include <string>
 
-namespace z1::machine {
+namespace za0::machine {
 
 struct PanelSwitch
 {
@@ -43,4 +43,4 @@ inline int switchCode (const std::string& name)
     return -1;
 }
 
-} // namespace z1::machine
+} // namespace za0::machine

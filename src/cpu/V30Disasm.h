@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 
-namespace z1::cpu {
+namespace za0::cpu {
 
 /// One disassembled V30 instruction (Intel syntax, NEC extensions with NEC mnemonics).
 struct DisasmLine
@@ -37,4 +37,4 @@ struct DisasmLine
 /// `read` returns the byte at a physical address. Decoding starts at cs:ip.
 DisasmLine disassemble (const std::function<std::uint8_t (std::uint32_t)>& read, std::uint16_t cs, std::uint16_t ip);
 
-} // namespace z1::cpu
+} // namespace za0::cpu

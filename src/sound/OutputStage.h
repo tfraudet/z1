@@ -6,7 +6,7 @@
 
 #include <array>
 
-namespace z1::sound {
+namespace za0::sound {
 
 class OutputStage
 {
@@ -32,4 +32,4 @@ private:
     std::array<std::array<float, 4>, kChannels> state_ {};   // z1, z2 of each section
 };
 
-} // namespace z1::sound
+} // namespace za0::sound

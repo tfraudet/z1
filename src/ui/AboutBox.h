@@ -5,9 +5,9 @@
 
 #include <functional>
 
-namespace z1::ui {
+namespace za0::ui {
 
-/// "About Z1" box: a card drawn over the panel (in panel coordinates, so it scales with the
+/// "About ZA0" box: a card drawn over the panel (in panel coordinates, so it scales with the
 /// window), on a dimmed backdrop. Closed by OK, Escape or a click outside the card.
 class AboutBox final : public juce::Component
 {
@@ -40,4 +40,4 @@ private:
     juce::TextButton ok_ { "OK" };
 };
 
-} // namespace z1::ui
+} // namespace za0::ui

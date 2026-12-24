@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-namespace z1 {
+namespace za0 {
 
 namespace {
 constexpr std::uint32_t rol (std::uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
@@ -96,4 +96,4 @@ std::string Sha1::toHex (const Digest& d)
     return s;
 }
 
-} // namespace z1
+} // namespace za0

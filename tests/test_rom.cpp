@@ -7,7 +7,7 @@
 #include <cstring>
 #include <fstream>
 
-using namespace z1;
+using namespace za0;
 
 TEST_CASE ("Interleaving: low file = even bytes, high file = odd bytes", "[rom]")
 {
@@ -25,7 +25,7 @@ TEST_CASE ("Interleaving: low file = even bytes, high file = odd bytes", "[rom]"
 
 static bool romsAvailable()
 {
-    return std::ifstream (std::string (Z1_ROM_DIR) + "/" + kFirmwareRev19.lowFile).good();
+    return std::ifstream (std::string (ZA0_ROM_DIR) + "/" + kFirmwareRev19.lowFile).good();
 }
 
 TEST_CASE ("Rev 19 firmware loads, verifies and has a far-jump reset vector", "[rom][needs-rom]")
@@ -34,7 +34,7 @@ TEST_CASE ("Rev 19 firmware loads, verifies and has a far-jump reset vector", "[
         SKIP ("ROM files not present");
 
     std::string error;
-    auto fw = FirmwareImage::load (Z1_ROM_DIR, kFirmwareRev19, error);
+    auto fw = FirmwareImage::load (ZA0_ROM_DIR, kFirmwareRev19, error);
     REQUIRE (fw.isValid());
     CHECK (error.empty());
 
@@ -52,14 +52,14 @@ TEST_CASE ("Branding patch removes the third-party name from the banner", "[rom]
         SKIP ("ROM files not present");
 
     std::string error;
-    auto fw = FirmwareImage::load (Z1_ROM_DIR, kFirmwareRev19, error);
+    auto fw = FirmwareImage::load (ZA0_ROM_DIR, kFirmwareRev19, error);
     REQUIRE (fw.isValid());
 
     const auto sizeBefore = fw.bytes().size();
     CHECK (fw.applyBranding() == 1);
     CHECK (fw.bytes().size() == sizeBefore);
 
-    const char* banner = "       Music Workstation  Z1";
+    const char* banner = "      Music Workstation  ZA0";
     const auto& b = fw.bytes();
     CHECK (std::search (b.begin(), b.end(), banner, banner + std::strlen (banner)) != b.end());
 }

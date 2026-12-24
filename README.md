@@ -1,16 +1,18 @@
-# Z1 Music Workstation
+# ZA0 Music Workstation
 
-Z1 is a low-level emulator of the iconic [Korg M1](https://en.wikipedia.org/wiki/Korg_M1) synthesizer, faithfully reproducing the sound and behavior of this late-1980s PCM workstation. It is available as **VST3**, **AU**, and **Standalone** formats for macOS (universal binary: arm64 + x86_64), and as **VST3** and **Standalone** formats for Windows (x64).
+ZA0 is a low-level emulator of the iconic [Korg M1](https://en.wikipedia.org/wiki/Korg_M1) synthesizer, faithfully reproducing the sound and behavior of this late-1980s PCM workstation. It is available as **VST3**, **AU**, and **Standalone** formats for macOS (universal binary: arm64 + x86_64), and as **VST3** and **Standalone** formats for Windows (x64).
 
-The standard M1 came in several versions: the ExM1 and the M1 PLUS+1, plus the keyboardless rack-mount versions, the M1R and the ExM1R. For now, Z1 emulates only the standard M1.
+The standard M1 came in several versions: the ExM1 and the M1 PLUS+1, plus the keyboardless rack-mount versions, the M1R and the ExM1R. For now, ZA0 emulates only the standard M1.
 
 The real firmware runs on an emulated NEC V50 CPU. The sound chips are modelled from the register writes the firmware makes. The emulator has been successfully tested with firmware revision 19.
 
-![Z1 panel: program I00 selected after boot](assets/screenshot.png)
+![ZA0 panel: program I00 selected after boot](assets/screenshot.png)
 
-Korg and M1 are trademarks of Korg Inc. Z1 is an independent personal project. It is not affiliated with, endorsed by, or sponsored by Korg Inc.
+Korg and M1 are trademarks of Korg Inc. ZA0 is an independent personal project. It is not affiliated with, endorsed by, or sponsored by Korg Inc.
 
 The bilingual static website is maintained in [`website/`](website/README.md).
+
+> **Formerly Z1.** This instrument was called Z1 up to version 1.0.1. ZA0 is a separate plug-in for hosts: projects made with Z1 still need Z1, and both can be installed side by side. On first launch, ZA0 copies the data of the `Zazart/Z1` support folder (ROMs, factory data, settings) to `Zazart/ZA0`; the old folder is left untouched.
 
 ## Build the VST, AU and Standalone app
 
@@ -26,12 +28,12 @@ For a local build on macOS with Command Line Tools:
 ```sh
 ./build.sh            # Release build (default, same as ./build.sh Release) + tests + architecture check
 ./build.sh Debug      # Debug build + tests
-./build.sh xcode      # Generates build-xcode/Z1.xcodeproj
+./build.sh xcode      # Generates build-xcode/ZA0.xcodeproj
 ```
 
-Artefacts: `build/Z1_artefacts/Release/{VST3,AU,Standalone}` (`Debug` instead of `Release` for a debug build).
+Artefacts: `build/ZA0_artefacts/Release/{VST3,AU,Standalone}` (`Debug` instead of `Release` for a debug build).
 
-`tools/make-pkg.sh` builds an installer, `build/Z1-<version>.pkg`. It installs the VST3 and AU plug-ins in `/Library/Audio/Plug-Ins` and the app in `/Applications`, and each part can be deselected. The package is not signed: on first opening, macOS asks for confirmation (right-click > Open).
+`tools/make-pkg.sh` builds an installer, `build/ZA0-<version>.pkg`. It installs the VST3 and AU plug-ins in `/Library/Audio/Plug-Ins` and the app in `/Applications`, and each part can be deselected. The package is not signed: on first opening, macOS asks for confirmation (right-click > Open).
 
 On Windows, build with
 ```sh
@@ -62,16 +64,16 @@ The sound needs the PCM and DSP mask ROMs (the instrument boots without them, bu
 | `ic42.bin` | `9bda08cf5bddb733f203ed2f6622f18d9635d575` |
 | `ic43.bin` | `bf87f16fa6af1a3076c19c12901b02cbefac3fce` |
 
-Copy them to `~/Library/Application Support/Zazart/Z1/roms`, either directly or in a `korgm1` subfolder. The PCM files can also sit in a `korgm1p1` subfolder of either.
+Copy them to `~/Library/Application Support/Zazart/ZA0/roms`, either directly or in a `korgm1` subfolder. The PCM files can also sit in a `korgm1p1` subfolder of either.
 
-**Factory data.** Place the ALL DATA SysEx file `M1preld.syx` at the root of `~/Library/Application Support/Zazart/Z1` (not in `roms`). Z1 loads it automatically when memory is blank and reloads it with **SYSTEM → Factory reset…**. Existing memory is never overwritten. **SYSTEM → Select ROM folder…** changes the folder for all instances; this setting is stored outside projects. `Z1_ROM_DIR` takes precedence. The standalone app keeps its settings in `Zazart/Z1/Z1.settings`.
+**Factory data.** Place the ALL DATA SysEx file `M1preld.syx` at the root of `~/Library/Application Support/Zazart/ZA0` (not in `roms`). ZA0 loads it automatically when memory is blank and reloads it with **SYSTEM → Factory reset…**. Existing memory is never overwritten. **SYSTEM → Select ROM folder…** changes the folder for all instances; this setting is stored outside projects. `ZA0_ROM_DIR` takes precedence. The standalone app keeps its settings in `Zazart/ZA0/ZA0.settings`.
 
 Example of a complete support folder:
 
 ```text
-~/Library/Application Support/Zazart/Z1/
+~/Library/Application Support/Zazart/ZA0/
 ├── M1preld.syx                 factory data (ALL DATA SysEx)
-├── Z1.settings                 created by the plugin
+├── ZA0.settings                created by the plugin
 └── roms/
     ├── IC20.bin                DSP mask ROM
     ├── IC36.bin … IC43.bin     PCM ROMs (8 files)
@@ -91,7 +93,7 @@ The **SYSTEM** key (top left) opens a menu: ROM folder, factory reset, card, win
 
 ## Tools
 
-The command-line tools (`z1-cli`, `z1-snapshot`, `z1-bench`) and scripts are described in [`tools/README.md`](tools/README.md).
+The command-line tools (`za0-cli`, `za0-snapshot`, `za0-bench`) and scripts are described in [`tools/README.md`](tools/README.md).
 
 ## References
 
@@ -103,7 +105,7 @@ The command-line tools (`z1-cli`, `z1-snapshot`, `z1-bench`) and scripts are des
 
 ## Licence
 
-- Z1 source code: **MIT** (see `LICENSE`).
+- ZA0 source code: **MIT** (see `LICENSE`).
 - JUCE is dual-licensed under AGPLv3 or a commercial licence. A binary linked against JUCE is therefore subject to AGPLv3 unless you hold a JUCE licence.
 - The VST3 SDK is MIT-licensed (Steinberg).
 - All trademarks belong to their respective owners. This project is not affiliated with any manufacturer.

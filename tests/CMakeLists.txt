@@ -5,7 +5,7 @@ FetchContent_Declare(Catch2
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(Catch2)
 
-add_executable(z1_tests
+add_executable(za0_tests
     test_sha1.cpp
     test_sysex_packing.cpp
     test_rom.cpp
@@ -16,13 +16,13 @@ add_executable(z1_tests
     test_output_stage.cpp
     test_resampler.cpp)
 
-target_link_libraries(z1_tests PRIVATE z1_core Catch2::Catch2WithMain)
+target_link_libraries(za0_tests PRIVATE za0_core Catch2::Catch2WithMain)
 
 # Tests needing the copyrighted ROMs are skipped when this folder is absent.
-target_compile_definitions(z1_tests PRIVATE
-    Z1_ROM_DIR="${CMAKE_SOURCE_DIR}/roms/korgm1"
-    Z1_PRELOAD_SYX="${CMAKE_SOURCE_DIR}/doc/M1_Preload/M1preld.syx"
-    Z1_ROM_CARD="${CMAKE_SOURCE_DIR}/roms/Korg_M1_Plus1/plus+1_prog_card.bin")
+target_compile_definitions(za0_tests PRIVATE
+    ZA0_ROM_DIR="${CMAKE_SOURCE_DIR}/roms/korgm1"
+    ZA0_PRELOAD_SYX="${CMAKE_SOURCE_DIR}/doc/M1_Preload/M1preld.syx"
+    ZA0_ROM_CARD="${CMAKE_SOURCE_DIR}/roms/Korg_M1_Plus1/plus+1_prog_card.bin")
 
 # --- SingleStepTests V20 runner (CPU core validation) -----------------------
 FetchContent_Declare(nlohmann_json
@@ -33,18 +33,18 @@ find_package(ZLIB)    # the test files are gzipped; without zlib (e.g. Windows) 
 
 if(ZLIB_FOUND)
     add_executable(v30_singlestep v30_singlestep.cpp)
-    target_link_libraries(v30_singlestep PRIVATE z1_core nlohmann_json::nlohmann_json ZLIB::ZLIB)
+    target_link_libraries(v30_singlestep PRIVATE za0_core nlohmann_json::nlohmann_json ZLIB::ZLIB)
 endif()
 
-set(Z1_SST_DIR "${CMAKE_SOURCE_DIR}/third_party/SingleStepTests/v20/v1_native"
+set(ZA0_SST_DIR "${CMAKE_SOURCE_DIR}/third_party/SingleStepTests/v20/v1_native"
     CACHE PATH "SingleStepTests V20 v1_native directory (tools/fetch-singlestep.sh)")
 
 include(CTest)
 include(Catch)
-catch_discover_tests(z1_tests)
+catch_discover_tests(za0_tests)
 
-if(ZLIB_FOUND AND EXISTS "${Z1_SST_DIR}/metadata.json")
-    add_test(NAME v30_singlestep COMMAND v30_singlestep "${Z1_SST_DIR}")
+if(ZLIB_FOUND AND EXISTS "${ZA0_SST_DIR}/metadata.json")
+    add_test(NAME v30_singlestep COMMAND v30_singlestep "${ZA0_SST_DIR}")
     set_tests_properties(v30_singlestep PROPERTIES LABELS "slow;cpu" TIMEOUT 1800)
 else()
     message(STATUS "SingleStepTests not found: run tools/fetch-singlestep.sh to enable the CPU test suite")

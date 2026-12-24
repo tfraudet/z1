@@ -6,7 +6,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace z1::ui {
+namespace za0::ui {
 
 namespace colours {
 const juce::Colour chassisTop    { 0xff2d2e32 };
@@ -125,4 +125,4 @@ private:
     juce::String card_;
 };
 
-} // namespace z1::ui
+} // namespace za0::ui

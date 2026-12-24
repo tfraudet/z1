@@ -8,7 +8,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace z1 {
+namespace za0 {
 
 const FirmwareInfo kFirmwareRev19 {
     "Firmware rev 19",
@@ -67,7 +67,7 @@ int FirmwareImage::applyBranding()
     // Same-length replacements only, so that no code or table offsets move.
     struct Patch { const char* from; const char* to; };
     static const Patch patches[] = {
-        { " KORG  Music Workstation  M1", "       Music Workstation  Z1" },
+        { " KORG  Music Workstation  M1", "      Music Workstation  ZA0" },
     };
 
     int count = 0;
@@ -85,4 +85,4 @@ int FirmwareImage::applyBranding()
     return count;
 }
 
-} // namespace z1
+} // namespace za0

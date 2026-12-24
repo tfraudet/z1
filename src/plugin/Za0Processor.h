@@ -13,11 +13,11 @@
 #include <atomic>
 #include <memory>
 
-class Z1Processor final : public juce::AudioProcessor
+class Za0Processor final : public juce::AudioProcessor
 {
 public:
-    Z1Processor();
-    ~Z1Processor() override;
+    Za0Processor();
+    ~Za0Processor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -28,7 +28,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "Z1"; }
+    const juce::String getName() const override { return "ZA0"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
@@ -37,14 +37,14 @@ public:
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "Z1"; }
+    const juce::String getProgramName (int) override { return "ZA0"; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- ROMs ---
-    /// ~/Library/Application Support/Zazart/Z1 (settings, preferences, ROMs).
+    /// ~/Library/Application Support/Zazart/ZA0 (settings, preferences, ROMs).
     static juce::File supportDirectory();
     /// Default folder of the user-supplied ROM dumps: <support>/roms (or its "korgm1" subfolder).
     static juce::File defaultRomDirectory();
@@ -63,7 +63,7 @@ public:
     void panelDamper (bool pressed)           { push ({ Command::Damper, 0, pressed ? 1 : 0 }); }
     void panelAdc (int channel, int value)    { push ({ Command::Adc, channel, value }); }
     /// Latest display snapshot. Returns false if nothing changed since `sequence`.
-    bool readDisplay (Z1DisplayState& out, std::uint32_t& sequence) const;
+    bool readDisplay (Za0DisplayState& out, std::uint32_t& sequence) const;
 
     // --- card slot (message thread) ---
     /// Inserts a 32 KiB card image. A RAM card is created blank if the file does not exist and
@@ -99,7 +99,7 @@ public:
     /// True while a factory reset (manual or automatic) is running.
     bool isLoadingFactoryData() const noexcept { return loadingFactoryData_.load(); }
     /// Factory data file for the automatic first load: M1preld.syx (any case) at the root of
-    /// the support folder (Zazart/Z1, next to the settings), not in the ROM folder.
+    /// the support folder (Zazart/ZA0, next to the settings), not in the ROM folder.
     static juce::File findFactoryData();
 
 private:
@@ -144,11 +144,11 @@ private:
     juce::AudioParameterFloat* value_ = nullptr;
     std::array<int, 3> lastAdc_ { -1, -1, -1 };        // pitch, modulation, VALUE codes last sent
     float lastGain_ = 1.0f;
-    std::unique_ptr<z1::FirmwareImage> firmware_;
-    std::unique_ptr<z1::PcmRom> pcm_;
+    std::unique_ptr<za0::FirmwareImage> firmware_;
+    std::unique_ptr<za0::PcmRom> pcm_;
     juce::String romStatus_;
 
-    std::unique_ptr<z1::machine::M1Machine> machine_;
+    std::unique_ptr<za0::machine::M1Machine> machine_;
     juce::SpinLock machineLock_;
     double sampleRate_ = 44100.0;
 
@@ -161,10 +161,10 @@ private:
     // plug-in levels; only the loudest programs with many voices go over 0 dBFS (float, no clip).
     static constexpr float kOutputGain = 2.0f;
     double ratio_ = 1.0;                                // sound chip samples per host sample
-    std::array<std::vector<float>, z1::sound::SoundChips::kBuses> buses_;
+    std::array<std::vector<float>, za0::sound::SoundChips::kBuses> buses_;
     std::array<std::vector<float>, 4> fifo_;            // outputs 1-4 waiting for the resampler
     int fifoCount_ = 0;
-    z1::sound::Resampler resampler_;                    // outputs 1-4 in lockstep
+    za0::sound::Resampler resampler_;                    // outputs 1-4 in lockstep
 
     // UI -> audio thread commands
     juce::AbstractFifo commandFifo_ { 512 };
@@ -179,7 +179,7 @@ private:
     std::uint64_t scriptStart_ = 0;
 
     // audio -> UI display snapshot (double buffer)
-    std::array<Z1DisplayState, 2> display_ {};
+    std::array<Za0DisplayState, 2> display_ {};
     std::atomic<int> displayIndex_ { 0 };
     std::atomic<std::uint32_t> displaySequence_ { 0 };
     std::uint32_t lastLcdRevision_ = 0;
@@ -197,5 +197,5 @@ private:
     std::atomic<bool> stateRestored_ { false };     // a memory with real data was restored
     std::vector<std::uint8_t> pendingRam_;          // memory restored before any firmware was loaded
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Z1Processor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Za0Processor)
 };

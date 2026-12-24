@@ -1,4 +1,4 @@
-# Builds the Z1 plug-in for macOS (universal arm64 + x86_64: VST3, AU, Standalone, .pkg)
+# Builds the ZA0 plug-in for macOS (universal arm64 + x86_64: VST3, AU, Standalone, .pkg)
 # and Windows (x64: VST3, Standalone), runs the unit tests, and publishes the binaries as
 # workflow artifacts. A tag "v*" also attaches them to a GitHub release.
 #
@@ -49,8 +49,8 @@ jobs:
 
       - name: Check architectures
         run: |
-          ART=build/Z1_artefacts/Release
-          for f in "$ART/VST3/Z1.vst3/Contents/MacOS/Z1" "$ART/AU/Z1.component/Contents/MacOS/Z1" "$ART/Standalone/Z1.app/Contents/MacOS/Z1"; do
+          ART=build/ZA0_artefacts/Release
+          for f in "$ART/VST3/ZA0.vst3/Contents/MacOS/ZA0" "$ART/AU/ZA0.component/Contents/MacOS/ZA0" "$ART/Standalone/ZA0.app/Contents/MacOS/ZA0"; do
             lipo -info "$f"
             lipo "$f" -verify_arch arm64 x86_64
           done
@@ -58,28 +58,28 @@ jobs:
       - name: Validate the Audio Unit
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          ditto build/Z1_artefacts/Release/AU/Z1.component ~/Library/Audio/Plug-Ins/Components/Z1.component
+          ditto build/ZA0_artefacts/Release/AU/ZA0.component ~/Library/Audio/Plug-Ins/Components/ZA0.component
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 3
-          auval -v aumu Z1__ Zazr
+          auval -v aumu Za0_ Zazr
 
       - name: Package
         id: package
         run: |
           tools/make-pkg.sh
-          VERSION=$(sed -nE 's/^project\(Z1 VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          VERSION=$(sed -nE 's/^project\(ZA0 VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p dist
           # ditto keeps the bundles' permissions and symlinks (upload-artifact does not).
-          ditto -c -k --keepParent build/Z1_artefacts/Release/VST3/Z1.vst3 dist/Z1-$VERSION-macOS-VST3.zip
-          ditto -c -k --keepParent build/Z1_artefacts/Release/AU/Z1.component dist/Z1-$VERSION-macOS-AU.zip
-          ditto -c -k --keepParent build/Z1_artefacts/Release/Standalone/Z1.app dist/Z1-$VERSION-macOS-Standalone.zip
-          cp build/Z1-$VERSION.pkg dist/Z1-$VERSION-macOS.pkg
+          ditto -c -k --keepParent build/ZA0_artefacts/Release/VST3/ZA0.vst3 dist/ZA0-$VERSION-macOS-VST3.zip
+          ditto -c -k --keepParent build/ZA0_artefacts/Release/AU/ZA0.component dist/ZA0-$VERSION-macOS-AU.zip
+          ditto -c -k --keepParent build/ZA0_artefacts/Release/Standalone/ZA0.app dist/ZA0-$VERSION-macOS-Standalone.zip
+          cp build/ZA0-$VERSION.pkg dist/ZA0-$VERSION-macOS.pkg
           ls -l dist
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Z1-${{ steps.package.outputs.version }}-universal-macos.zip
+          name: ZA0-${{ steps.package.outputs.version }}-universal-macos.zip
           path: dist/*
           if-no-files-found: error
 
@@ -103,17 +103,17 @@ jobs:
         id: package
         shell: pwsh
         run: |
-          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(Z1 VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(ZA0 VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           "version=$version" >> $env:GITHUB_OUTPUT
-          $art = "build/Z1_artefacts/Release"
+          $art = "build/ZA0_artefacts/Release"
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path "$art/VST3/Z1.vst3" -DestinationPath "dist/Z1-$version-Windows-VST3.zip"
-          Compress-Archive -Path "$art/Standalone/Z1.exe" -DestinationPath "dist/Z1-$version-Windows-Standalone.zip"
+          Compress-Archive -Path "$art/VST3/ZA0.vst3" -DestinationPath "dist/ZA0-$version-Windows-VST3.zip"
+          Compress-Archive -Path "$art/Standalone/ZA0.exe" -DestinationPath "dist/ZA0-$version-Windows-Standalone.zip"
           Get-ChildItem dist
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Z1-${{ steps.package.outputs.version }}-x64-windows.zip
+          name: ZA0-${{ steps.package.outputs.version }}-x64-windows.zip
           path: dist/*
           if-no-files-found: error
 

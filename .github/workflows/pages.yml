@@ -18,7 +18,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: z1-pages
+  group: za0-pages
   cancel-in-progress: false
 
 jobs:

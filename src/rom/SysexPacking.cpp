@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "rom/SysexPacking.h"
 
-namespace z1::sysex {
+namespace za0::sysex {
 
 std::vector<std::uint8_t> pack (const std::vector<std::uint8_t>& raw)
 {
@@ -45,4 +45,4 @@ bool unpack (const std::vector<std::uint8_t>& packed, std::vector<std::uint8_t>&
     return true;
 }
 
-} // namespace z1::sysex
+} // namespace za0::sysex

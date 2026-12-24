@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-namespace z1 {
+namespace za0 {
 
 /// Minimal SHA-1 implementation (FIPS 180-4), used only to identify ROM dumps.
 class Sha1
@@ -30,4 +30,4 @@ private:
     std::uint64_t totalBytes_ = 0;
 };
 
-} // namespace z1
+} // namespace za0

@@ -6,7 +6,7 @@
 
 #include <vector>
 
-using namespace z1::cpu;
+using namespace za0::cpu;
 
 // ---------------------------------------------------------------------------
 TEST_CASE ("ICU: init sequence, priority, EOI", "[v50][icu]")

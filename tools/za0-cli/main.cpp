@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 //
-// z1-cli: headless tool for reverse engineering and tests.
+// za0-cli: headless tool for reverse engineering and tests.
 //
-//   z1-cli info     --roms DIR
-//   z1-cli dump     --roms DIR FILE                       interleaved 128 KiB image
-//   z1-cli disasm   --roms DIR SEG:OFF [COUNT]            linear disassembly
-//   z1-cli run      --roms DIR [options]                  run the machine, show the LCD
-//   z1-cli boot     --roms DIR [options]                  run instrumented, report I/O
-//   z1-cli factory-reset --roms DIR SYX --ram-out FILE    load factory data through the panel
-//   z1-cli analyze  --roms DIR [options] [--out FILE]     recursive listing with symbols
-//   z1-cli xref     --roms DIR [options] TARGET...        who calls / reads / writes TARGET
-//   z1-cli render   --roms DIR [options] --out FILE.wav   audio through the sound chip model
-//   z1-cli compare  --roms DIR --ram-in FACTORY.ram --ref FILE.wav --prog NN [--csv FILE] [--out Z1.wav]
-//                   compare a recording of program NN with Z1 playing it (see Compare.h)
+//   za0-cli info     --roms DIR
+//   za0-cli dump     --roms DIR FILE                       interleaved 128 KiB image
+//   za0-cli disasm   --roms DIR SEG:OFF [COUNT]            linear disassembly
+//   za0-cli run      --roms DIR [options]                  run the machine, show the LCD
+//   za0-cli boot     --roms DIR [options]                  run instrumented, report I/O
+//   za0-cli factory-reset --roms DIR SYX --ram-out FILE    load factory data through the panel
+//   za0-cli analyze  --roms DIR [options] [--out FILE]     recursive listing with symbols
+//   za0-cli xref     --roms DIR [options] TARGET...        who calls / reads / writes TARGET
+//   za0-cli render   --roms DIR [options] --out FILE.wav   audio through the sound chip model
+//   za0-cli compare  --roms DIR --ram-in FACTORY.ram --ref FILE.wav --prog NN [--csv FILE] [--out ZA0.wav]
+//                   compare a recording of program NN with ZA0 playing it (see Compare.h)
 //
 // Run options (T = time in seconds since power-on, DUR in seconds, default 0.1):
 //   --seconds S | --clocks N   duration (default 10 s)
@@ -54,21 +54,21 @@
 #include <array>
 #include <vector>
 
-using namespace z1;
-using namespace z1::tools;
+using namespace za0;
+using namespace za0::tools;
 
 namespace {
 
 void usage()
 {
-    std::puts ("usage: z1-cli <info|dump|disasm|run|boot|soundlog|curves|render|compare|factory-reset|analyze|xref> --roms DIR [options]\n"
+    std::puts ("usage: za0-cli <info|dump|disasm|run|boot|soundlog|curves|render|compare|factory-reset|analyze|xref> --roms DIR [options]\n"
                "  dump FILE | disasm SEG:OFF [COUNT] | factory-reset SYX | xref TARGET...\n"
                "options: --seconds S --clocks N --press NAME@T[+D] --switch CODE@T[+D] --note N[:V]@T[+D]\n"
                "         --midi HEX@T --syx FILE@T --adc CH=VAL --ram-in FILE --ram-out FILE --lcd --lcd-changes\n"
                "         --no-branding --trace-io RANGE --trace-mem RANGE --symbols FILE --out FILE\n"
                "soundlog/curves: --from T --voice N --summary --env-hold S --svg FILE (curves: --out FILE.csv)\n"
                "render: --out FILE.wav [--from T] [--buses | --outputs]   (needs the PCM ROMs ic36-ic43 and ic20, ic26 or ic30)\n"
-               "compare: --ram-in FACTORY.ram --ref FILE.wav --prog NN [--csv FILE] [--out Z1.wav]");
+               "compare: --ram-in FACTORY.ram --ref FILE.wav --prog NN [--csv FILE] [--out ZA0.wav]");
 }
 
 constexpr double kClock = machine::M1Machine::kCpuClock;
@@ -635,7 +635,7 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
     if (! compare::readWav (o.refPath, ref, refRate, error)) { std::fprintf (stderr, "error: %s\n", error.c_str()); return 1; }
     const auto a = compare::analyse (ref, refRate);
 
-    // Z1 plays the program with the notes found in the recording (the most played ones),
+    // ZA0 plays the program with the notes found in the recording (the most played ones),
     // ascending, overlapping and long enough for slow attacks, then its three main notes together.
     Options r = o;
     r.events.clear();
@@ -700,9 +700,9 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
 
         std::array<std::vector<float>, SoundChips::kBuses> rb, ro;
         if (! renderAudio (fw, r, rb, ro)) return 1;
-        std::vector<float> z1 (ro[0].size());
-        for (size_t i = 0; i < z1.size(); ++i) z1[i] = 0.5f * (ro[0][i] + ro[1][i]);
-        const auto bb = compare::analyse (z1, SoundChips::kSampleRate);
+        std::vector<float> za0 (ro[0].size());
+        for (size_t i = 0; i < za0.size(); ++i) za0[i] = 0.5f * (ro[0][i] + ro[1][i]);
+        const auto bb = compare::analyse (za0, SoundChips::kSampleRate);
         const auto cc = compare::compare (a, bb);
         if (first || cc.spectralDistanceDb < c.spectralDistanceDb)
         {
@@ -723,9 +723,9 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
     std::printf ("\n  %-10s %8s %8s %9s %8s %8s\n", "", "rms dB", "tuned fr", "register", "tune c", "tilt");
     std::printf ("  %-10s %8.1f %8d %9.1f %8.1f %8.2f   centroid %.0f Hz\n", "reference", a.rmsDb, a.tuningFrames,
                  a.medianNote, a.tuningCents, a.tiltDbPerOctave, a.centroidHz);
-    std::printf ("  %-10s %8.1f %8d %9.1f %8.1f %8.2f   centroid %.0f Hz\n", "z1", b.rmsDb, b.tuningFrames,
+    std::printf ("  %-10s %8.1f %8d %9.1f %8.1f %8.2f   centroid %.0f Hz\n", "za0", b.rmsDb, b.tuningFrames,
                  b.medianNote, b.tuningCents, b.tiltDbPerOctave, b.centroidHz);
-    std::printf ("  spectral envelope, Z1 - reference (dB, 1/3 octaves from 63 Hz):");
+    std::printf ("  spectral envelope, ZA0 - reference (dB, 1/3 octaves from 63 Hz):");
     for (int i = 0; i < compare::Analysis::kBands; ++i)
     {
         const double e = c.envelope[size_t (i)];
@@ -740,7 +740,7 @@ int cmdCompare (const FirmwareImage& fw, const Options& o)
     {
         const bool header = ! std::ifstream (o.csvPath).good();
         std::ofstream csv (o.csvPath, std::ios::app);
-        if (header) csv << "program,reference,transpose,pitched,ref_note,z1_note,ref_tuning,z1_tuning,ref_tilt,z1_tilt,ref_centroid,z1_centroid,spectral_distance,tilt_diff,centroid_oct,tuning_diff\n";
+        if (header) csv << "program,reference,transpose,pitched,ref_note,za0_note,ref_tuning,za0_tuning,ref_tilt,za0_tilt,ref_centroid,za0_centroid,spectral_distance,tilt_diff,centroid_oct,tuning_diff\n";
         char line[512];
         std::snprintf (line, sizeof (line), "%02d,\"%s\",%d,%d,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%.2f,%.2f,%.3f,%.1f\n",
                        o.program, o.refPath.c_str(), transpose, a.pitched() ? 1 : 0, a.medianNote, b.medianNote, a.tuningCents, b.tuningCents,

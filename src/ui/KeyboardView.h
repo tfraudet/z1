@@ -3,7 +3,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace z1::ui {
+namespace za0::ui {
 
 /// Compact on-screen keyboard (3 octaves + C), shiftable by octaves within the
 /// 61-key range of the instrument (MIDI 36-96).
@@ -48,4 +48,4 @@ private:
     float overhang_ = 0.0f;
 };
 
-} // namespace z1::ui
+} // namespace za0::ui
