@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace za0::sound {
 
@@ -45,6 +46,8 @@ SoundChips::SoundChips()
 void SoundChips::reset()
 {
     voices_ = {};
+    time_ = 0;
+    lastLink_ = 0;
     vdf_.fill (0);
     tg_.fill (0);
 }
@@ -113,7 +116,7 @@ void SoundChips::write (std::uint16_t port, std::uint8_t value)
         const auto i = std::size_t ((port - 0x1000) >> 1);
         tg_[i] = value;
         if ((port & 0x0187) == 0x0006)    // 1006+8v: high byte of the pitch
-            voices_[std::size_t ((port & 0x7F) >> 3)].pitch = tg_[i - 1] | (value << 8);
+            setPitch (voices_[std::size_t ((port & 0x7F) >> 3)], tg_[i - 1] | (value << 8));
     }
 }
 
@@ -184,15 +187,49 @@ void SoundChips::keyOn (int index, bool on)
         v.loop = loop & 0xFFFFF;
         v.loopOn = ((loop >> 24) & 0x04) != 0;  // H34
         v.period = v.end > v.loop ? v.end - v.loop : 1;
+        v.start = start;
         v.position = start;                      // 20.12 word address
         v.wrapped = false;
         v.running = v.playing = true;
+        v.startedAt = time_;
+        linkLayer (v);
     }
     else if (! on)
     {
         v.running = v.playing = false;
+        v.link = 0;
     }
     v.keyLatch = on;
+}
+
+void SoundChips::linkLayer (Voice& v)
+{
+    v.link = 0;
+    Voice* layer = nullptr;
+    for (auto& o : voices_)
+    {
+        if (&o == &v || ! o.playing || time_ - o.startedAt > std::uint64_t (kLayerWindow)) continue;
+        if (o.start != v.start || o.base != v.base || o.loop != v.loop || o.end != v.end || o.loopOn != v.loopOn) continue;
+        // Same key: within half a semitone, which keeps the detune of the layers.
+        if (std::abs (o.pitch - v.pitch) * 32 > v.pitch) continue;
+        if (layer == nullptr || o.startedAt < layer->startedAt) layer = &o;
+    }
+    if (layer == nullptr) return;
+
+    if (layer->link == 0) layer->link = ++lastLink_;
+    v.link = layer->link;
+    v.position = layer->position;
+    v.wrapped = layer->wrapped;
+}
+
+void SoundChips::setPitch (Voice& v, int value)
+{
+    // Linked voices with the same pitch receive the same sequence of values, one after the
+    // other: the first write moves them all. Detuned layers keep their own pitch.
+    if (v.link != 0)
+        for (auto& o : voices_)
+            if (&o != &v && o.link == v.link && o.pitchRegister == v.pitchRegister) o.pitch = value;
+    v.pitch = v.pitchRegister = value;
 }
 
 // --- address generator ---------------------------------------------------------------------
@@ -242,6 +279,7 @@ void SoundChips::render (int n, float* const* buses)
 {
     for (int b = 0; b < kBuses; ++b)
         std::fill (buses[b], buses[b] + n, 0.0f);
+    time_ += std::uint64_t (n);
 
     for (auto& v : voices_)
     {
