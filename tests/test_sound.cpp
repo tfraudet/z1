@@ -173,6 +173,64 @@ TEST_CASE ("TG: the pitch register is a 4.12 phase increment, banks select the s
     CHECK (r.rms (2) == 0.0);
 }
 
+TEST_CASE ("TG: layers of the same sample started one after the other play in phase", "[sound]")
+{
+    SoundChips s;
+    const auto start = [&] (int voice, int pitch, std::uint32_t address = 1000)
+    {
+        setPitch (s, voice, pitch);
+        setSample (s, voice, address, address + 500, address + 1000, true);
+        keyOn (s, voice, true);
+    };
+    const auto offset = [&] { return s.voicePosition (0) - s.voicePosition (1); };
+
+    start (0, 0x1383);
+    Render (s, 40);                                         // 1.3 ms, as with the firmware
+
+    SECTION ("same pitch: in phase, also while an LFO updates one voice after the other")
+    {
+        start (1, 0x1383);
+        CHECK (offset() == 0.0);
+        for (int i = 0; i < 50; ++i)
+        {
+            const int pitch = 0x1383 + ((i * 37) % 200) - 100;
+            setPitch (s, i & 1, pitch);
+            Render (s, 40);
+            setPitch (s, 1 - (i & 1), pitch);
+            Render (s, 600);
+            REQUIRE (offset() == 0.0);
+        }
+    }
+    SECTION ("detuned layers keep their own pitch")
+    {
+        start (1, 0x1390);
+        setPitch (s, 0, 0x1384);
+        CHECK (s.voicePitch (0) == 0x1384);
+        CHECK (s.voicePitch (1) == 0x1390);
+        Render (s, 40);
+        CHECK (offset() != 0.0);
+    }
+    SECTION ("another key, another sample or a later note start at the start address")
+    {
+        start (1, 0x1800);
+        CHECK (s.voicePosition (1) == Catch::Approx (1000));
+        start (2, 0x1383, 5000);
+        CHECK (s.voicePosition (2) == Catch::Approx (5000));
+        Render (s, SoundChips::kLayerWindow);
+        start (3, 0x1383);
+        CHECK (s.voicePosition (3) == Catch::Approx (1000));
+    }
+    SECTION ("a voice reused for another note is no longer linked")
+    {
+        start (1, 0x1383);
+        Render (s, 1000);
+        keyOn (s, 1, false);
+        start (1, 0x1383);
+        setPitch (s, 0, 0x1400);
+        CHECK (s.voicePitch (1) == 0x1383);
+    }
+}
+
 TEST_CASE ("VDF: parameters ramp to their target by the slope, every sample", "[sound]")
 {
     SoundChips s;

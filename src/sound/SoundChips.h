@@ -10,6 +10,12 @@
 //        the current value to the target by `slope` every sample.
 //   Pan  (ports 0300-033F): A/B balance or C, C+D, D bus assignment.
 //
+// Layered voices: the firmware starts the voices of a note one after the other, about 1.25 ms
+// apart, and updates their pitch with the same delay. Two layers of the same sample would
+// then cancel each other's harmonics (a comb filter that an LFO sweeps, heard as a detune).
+// The model deliberately departs from the register timing here: such voices are linked,
+// i.e. they play in phase and change pitch together.
+//
 // The engine runs at 31.25 kHz (32 MHz / 1024, H39), i.e. 256 CPU clocks per sample.
 // Its output is the four buses A, B, C, D; the effects (MDE) come in phase 7.
 #pragma once
@@ -27,6 +33,8 @@ public:
     static constexpr int kClocksPerSample = 256;
     static constexpr int kVoices = 16;
     static constexpr int kBuses = 4;    ///< A, B, C, D
+    /// Voices that start the same sample within this time (5 ms) are layers of one note.
+    static constexpr int kLayerWindow = kSampleRate / 200;
 
     SoundChips();
 
@@ -103,6 +111,10 @@ private:
         std::uint32_t loop = 0, end = 0, period = 1;
         std::uint32_t base = 0;         // bank * 1 M words
         int pitch = 0;                  // 0x1000 = original speed
+        int pitchRegister = 0;          // last value written; `pitch` may already follow a linked voice
+        std::uint32_t start = 0;        // start address latched at key-on (20.12)
+        std::uint64_t startedAt = 0;    // time of the key-on, in samples
+        std::uint32_t link = 0;         // voices with the same non-zero link play in phase
         bool loopOn = false;
         bool wrapped = false;           // the loop has been entered from its end at least once
         bool running = false;           // generator started by key-on, stopped by key-on = 0
@@ -115,6 +127,8 @@ private:
     };
 
     void keyOn (int v, bool on);
+    void linkLayer (Voice& voice);
+    void setPitch (Voice& voice, int value);
     void vdfWrite (std::uint16_t lowPort);
     void setPan (Voice& voice, int value);
     float sampleAt (const Voice& voice) const noexcept;
@@ -123,6 +137,8 @@ private:
     void buildCoefficients (const std::uint8_t* maskRom);
 
     std::array<Voice, kVoices> voices_ {};
+    std::uint64_t time_ = 0;                     // samples rendered since the reset
+    std::uint32_t lastLink_ = 0;
     std::array<std::uint8_t, 0x180> vdf_ {};     // byte at port 0200 + 2i
     std::array<std::uint8_t, 0x140> tg_ {};      // byte at port 1000 + 2i
     std::array<Coefficients, 4096> coef1_ {}, coef2_ {};
